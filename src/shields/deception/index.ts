@@ -99,6 +99,9 @@ export interface CounterReaDeceptionSuiteResult {
   readonly architectureMirage: ArchitectureMirageResult;
   readonly semanticHoneypot: SemanticHoneypotResult;
   readonly decompilerIllusion: DecompilerIllusionResult;
+  readonly promptCompletionPoison: PromptCompletionPoisonResult;
+  readonly diffNoise: DiffNoiseInjectionResult;
+  readonly crashDecoy: CrashTraceDecoyResult;
   readonly canaryHoneypot: CanaryHoneypotResult;
   readonly systemDiagnostics: SystemDiagnosticDecoyResult;
   readonly cognitiveArmor: CognitiveArmorTriggerResult;
@@ -107,10 +110,13 @@ export interface CounterReaDeceptionSuiteResult {
 }
 
 /**
- * Generates the unified Counter-REA Model-Misjudgment Induction Suite
- * (`shadow-business-logic` + `evidence-contract-poison` + `architecture-mirage` +
- * `semantic-honeypot` + `decompiler-illusion` + `canary-honeypot` + `system-diagnostic-decoy` +
- * `cognitive-armor-trigger`).
+ * Generates the unified Counter-REA Model-Misjudgment Induction Suite: all
+ * twelve JS generators (`shadow-business-logic`, `evidence-contract-poison`,
+ * `architecture-mirage`, `semantic-honeypot`, `decompiler-illusion`,
+ * `prompt-completion-poison`, `diff-noise-injector`, `crash-trace-decoy`,
+ * `canary-honeypot`, `system-diagnostic-decoy`, `cognitive-armor-trigger`,
+ * `hypothesis-revision-decoy`). Every result is returned on
+ * {@link CounterReaDeceptionSuiteResult}; none is computed-and-dropped.
  */
 export function generateCounterReaDeceptionSuite(
   prng: SeededPrng,
@@ -166,6 +172,9 @@ export function generateCounterReaDeceptionSuite(
     architectureMirage,
     semanticHoneypot,
     decompilerIllusion,
+    promptCompletionPoison,
+    diffNoise,
+    crashDecoy,
     canaryHoneypot,
     systemDiagnostics,
     cognitiveArmor,
