@@ -60,7 +60,7 @@ Commodity hardware, sibling REA, Node 24.22.1 + Wabt 1.0.42 + tshark:
 
 ## Benchmark (internal estimates)
 
-16-target Counter-REA showcase: **~1,293.6×** token amplification, **~600.3×** cost, **100%** runtime-equivalent. Numbers are **internal model estimates**, not empirical REA process measurements. Do not cite as red-team proof.
+16-target Counter-REA showcase: **~1,293.6×** token amplification, **~600.3×** cost, **all fixture checks passed** (format-specific execution, query, or structural checks; not every check is an executable equivalence test). Numbers are **internal model estimates**, not empirical REA process measurements. Do not cite as red-team proof.
 
 ## Dogfood (local user journey)
 
@@ -95,7 +95,7 @@ Unified `bla lint` / MCP `bla_lint` (`bla-packaging-gates/v1`) aggregates every 
 
 - **CrackMe v9 Sovereign (`challenge/v9`):** flagship BLA 3.0 polyglot challenge (`license.cjs` + `core.wasm.gz` + `panel.html` + `policy.py` + covered `seal.json`). Built via the 4-Stage Playbook (`weaveDecoys: true`, `selfSeal: true`, `sidecarEntangle: true`, `weaveScore: 100`, `integrityCoverageSelfVerified: true`, `encryptStrings`). Closes the v8 uncovered `seal.json` data-sidecar residual (`EXPECTED_SEAL_SHA256`; source `loadSeal` fail-closed on DELETE as of 2026-11-10) and binds Python/HTML/WASM siblings so modifying or deleting covered siblings hard-fails at runtime. Published hardened needs release-secret rebuild to pick up the seal-delete fix.
 - **AST-level Surgical Weave Workorders (`bla_weave_plan`):** extracts `surgicalWorkorder` (`entryFunctions`, `sharedStateSlots`, `branchCandidates`, `suggestedIdentifierStems`, `agentRewriteRecipe`), `siblingEntanglementCandidates`, and the 4-Stage `agentPlaybook` so host coding agents can weave domain-plausible shadow business logic into source before post-build exhaustion hardening.
-- **Structural Weave Verifier (`bla_verify_weave` / CLI `bla verify-weave`):** evaluates JS/TS/Python sources against all 6 `WEAVE_ACCEPTANCE_TESTS` (`bla-weave-verify/v1`), computing `weaveScore` and returning actionable `agentActions` for autonomous Agent self-repair.
+- **Structural Weave Verifier (`bla_verify_weave` / CLI `bla verify-weave`):** evaluates JS/TS/Python sources against all 7 `WEAVE_ACCEPTANCE_TESTS` (`bla-weave-verify/v1`), computing `weaveScore` and returning actionable `agentActions` for autonomous Agent self-repair.
 - **Autonomous Gate & Verification Remediation (`bla_lint` + `bla_verify`):** `bla_lint` now returns structured `remediationPlan` recipes (`owner`, `sourceRefactorRecipe`, `recommendedMcpTool`) for every packaging gate; `bla_verify` returns `agentActions` whenever checks fail or `defenseScore` soft-caps apply.
 - **Skill Guide v3.0.0:** complete 4-Stage Agent-Driven Hardening Playbook (`Stage 1 Recon & Gates → Stage 2 Agent Source Surgery → Stage 3 Build & Exhaustion Harden → Stage 4 Equivalence & Weave Verification`).
 

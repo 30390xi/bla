@@ -35,8 +35,8 @@ Fixes land on the latest published minor line. The table below reflects what rec
 
 | Version | Supported |
 | --- | --- |
-| 3.8.x | Yes |
-| 3.7.x and earlier | No |
+| 3.10.x | Yes |
+| 3.9.x and earlier | No |
 
 ## What to expect
 

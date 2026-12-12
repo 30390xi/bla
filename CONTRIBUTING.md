@@ -1,4 +1,4 @@
-# Contributing to BLA (`bla-shield`)
+# Contributing to BLA (`bla-agents`)
 
 Thank you for helping software developers fight back against automated AI reverse engineering!
 
@@ -20,6 +20,6 @@ node dist/cli.js benchmark
 
 ## Architecture Guidelines
 
-1. **Zero Runtime Side Effects**: Every AST transformation, opaque predicate, and binary section extension must be 100% side-effect free at runtime. Every shield must be verified by executing both the original and protected artifacts and asserting identical return values.
+1. **No intended runtime side effects**: Every AST transformation, opaque predicate, and binary section extension is designed to be side-effect free at runtime. Verify each shield by executing both the original and protected artifacts and asserting identical return values — and note that not every check in the repo is an executable equivalence test (some are structural), so run your own consumer tests before release.
 2. **Deterministic Builds**: Always thread `SeededPrng` (`--seed`) through new shield passes so builds are reproducible in CI/CD pipelines.
 3. **Target Real Analyzer Limits**: When adding a new countermeasure, document the exact static/semantic analyzer heuristic or resource limit it defeats.
