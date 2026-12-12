@@ -53,6 +53,17 @@ describe("protect refuses a libpcap capture whose record table is incomplete", (
     expect(() => protectPcapCaptureBuffer(withFragment)).toThrow(/libpcap capture/i);
   });
 
+  it("does not claim exact framing when inspection stopped at its packet cap", () => {
+    // 100_001 well-formed records: inspection stops at its cap with bytes
+    // unread, so the framing cannot be exact even though every record read
+    // was well-formed.
+    const one = record(Buffer.from("12345678", "latin1"));
+    const big = Buffer.concat([globalHeader(), ...Array.from({ length: 100_001 }, () => one)]);
+    const inspection = inspectPcapCapture(big);
+    expect(inspection.packetCount).toBeGreaterThan(100_000);
+    expect(inspection.exactFraming).toBe(false);
+  });
+
   it("still protects a well-formed capture", () => {
     const wellFormed = Buffer.concat([
       globalHeader(),
