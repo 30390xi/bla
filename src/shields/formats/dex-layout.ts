@@ -389,6 +389,12 @@ export function dexChecksumsValid(file: Buffer): boolean {
 
 function readStringData(buf: Buffer, offset: number): DexStringItem {
   const utf16 = readUleb128(buf, offset);
+  // MUTF-8 uses at most 3 bytes per UTF-16 unit, so a declared length whose
+  // minimum byte span runs past the buffer is malformed regardless of what
+  // a scan-to-NUL would find. Refuse it before scanning/decoding the run.
+  if (utf16.value > buf.length - utf16.next) {
+    fail("string_data utf16_size exceeds the remaining buffer");
+  }
   let end = utf16.next;
   while (end < buf.length && buf[end] !== 0) end += 1;
   if (end >= buf.length) fail("unterminated string_data");

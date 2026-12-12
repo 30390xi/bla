@@ -7,11 +7,14 @@ import { protectAndroidDexBuffer } from "../src/shields/formats/mobile-game.js";
 import {
   DEX_SIDECAR_STRING_KEY,
   compareDexUtf16,
+  computeAdler32,
   dexChecksumsValid,
   dropDexSidecarStrings,
+  encodeUleb128,
   insertDexString,
   parseDexLayout,
   readDexStringPool,
+  recomputeDexChecksums,
   rebuildDex,
   stripDexSidecarPrefix,
 } from "../src/shields/formats/dex-layout.js";
@@ -47,6 +50,45 @@ describe("dex-layout", () => {
     stub.writeUInt32LE(112, 36);
     stub.writeUInt32LE(0x12345678, 40);
     expect(parseDexLayout(stub)).toBeNull();
+  });
+
+  it("rejects a string_data whose declared utf16_size runs past the buffer", () => {
+    // Build a one-string DEX from scratch: header (112) + one string_id +
+    // one string_data_item. The valid twin declares utf16_size 3 for "abc";
+    // the bad twin declares 0x7fffffff for the same 3 bytes + NUL. A
+    // scan-to-NUL accepts both; the declared length must be refused before
+    // any scan/decode of the run.
+    const buildDex = (declared: number): Buffer => {
+      const header = Buffer.alloc(112, 0);
+      header.write("dex\n035\0", 0, "ascii");
+      header.writeUInt32LE(112, 36); // header_size
+      header.writeUInt32LE(0x12345678, 40); // endian tag (DEX_ENDIAN_LE)
+      header.writeUInt32LE(0, 52); // map_off placeholder, patched below
+      header.writeUInt32LE(1, 56); // string_ids_size
+      header.writeUInt32LE(112, 60); // string_ids_off
+      const stringId = Buffer.alloc(4, 0);
+      stringId.writeUInt32LE(116, 0); // string_data offset = 112 + 4
+      const data = Buffer.concat([
+        encodeUleb128(declared),
+        Buffer.from("abc", "latin1"),
+        Buffer.from([0]),
+      ]);
+      header.writeUInt32LE(112 + 4 + data.length + 4, 32); // file_size (incl. empty map_list)
+      header.writeUInt32LE(116, 108); // data_off
+      header.writeUInt32LE(data.length, 104); // data_size
+      header.writeUInt32LE(116 + data.length, 52); // map_off -> empty map_list (count 0)
+      const mapList = Buffer.alloc(4, 0);
+      return recomputeDexChecksums(Buffer.concat([header, stringId, data, mapList]));
+    };
+
+    const validDex = buildDex(3);
+    expect(dexChecksumsValid(validDex)).toBe(true);
+    expect(parseDexLayout(validDex)).not.toBeNull();
+    expect(parseDexLayout(validDex)!.strings.map((s) => s.text)).toEqual(["abc"]);
+
+    const badDex = buildDex(0x7fffffff);
+    expect(dexChecksumsValid(badDex)).toBe(true);
+    expect(parseDexLayout(badDex)).toBeNull();
   });
 
   it("inserts a sort-last string without changing existing indices or insn bytes", () => {
