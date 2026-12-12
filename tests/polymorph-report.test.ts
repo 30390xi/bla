@@ -176,6 +176,26 @@ describe("polymorph-report (seeded polymorphism)", () => {
     expect(full.pairedFileCount).toBe(6);
   });
 
+  it("skips a pair past the per-file read cap instead of materialising it whole", () => {
+    const root = mkdtempSync(join(tmpdir(), "bla-poly-bytes-"));
+    tempDirs.push(root);
+    for (const side of ["a", "b"]) {
+      const dir = join(root, side);
+      mkdirSync(dir, { recursive: true });
+      // 9 MiB file: past the 8 MiB per-file read cap.
+      writeFileSync(join(dir, "big.js"), "x".repeat(9 * 1024 * 1024), "utf8");
+      writeFileSync(join(dir, "small.js"), "export const v = 1;\n", "utf8");
+    }
+
+    const report = comparePolymorphArtifacts({
+      dirA: join(root, "a"),
+      dirB: join(root, "b"),
+    });
+    expect(report.files.map((f) => f.relativePath)).toEqual(["small.js"]);
+    expect(report.truncated).toBe(true);
+    expect(report.scanErrors?.join(" ")).toMatch(/big\.js.*past.*cap|cap.*big\.js/i);
+  });
+
   it("bundler-style deriveSeedLabel keeps chunk streams independent but stable", () => {
     const root = "build-root";
     const s1 = deriveSeedLabel(root, "chunk-a.js");
