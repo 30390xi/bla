@@ -26,6 +26,7 @@ import {
   WASM_SIDECAR_SECTION_NAME,
 } from "../src/shields/runtime/sidecar-entangle.js";
 import { inspectWasmBinary } from "../src/shields/formats/wasm.js";
+import { entangleWasmBrowserLoaderWithSidecars } from "../src/shields/runtime/wasm-browser-sidecar-loader.js";
 import { collectDefenseScoreGaps } from "../src/engine/defense-score-honesty.js";
 import { protectTarget } from "../src/engine/protector.js";
 import { hardenProject } from "../src/engine/harden.js";
@@ -739,6 +740,70 @@ describe("sidecar WASM loader enforcement mode", () => {
       const ran = runLoader(dir, entangled.code);
       expect(ran.status, ran.stdout || ran.stderr).toBe(1);
       expect(`${ran.stdout}${ran.stderr}`).toContain("integrity binding mismatch");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("forwards an explicit softFold through the Node and browser convenience wrappers", () => {
+    const bound = bindWasmSidecarEntanglement({
+      entryPath: "core.wasm",
+      sidecarPaths: ["sib.bin"],
+      seedTag: "loader-softfold-explicit",
+      softFold: false,
+      entryBytes: fixtureComputeScore(),
+      sidecarBytes: [new TextEncoder().encode("sidecar-payload\n")],
+    });
+    const dir = mkdtempSync(join(tmpdir(), "bla-wasm-loader-explicit-softfold-"));
+    try {
+      writeFileSync(join(dir, "core.wasm"), bound.bytes);
+      const nodeHook = entangleWasmLoaderWithSidecars({
+        loaderSource: LOADER_BODY,
+        wasmBytes: bound.bytes,
+        baseDir: dir,
+        softFold: true,
+      });
+      const ran = runLoader(dir, nodeHook.code);
+      expect(ran.status, ran.stdout || ran.stderr).toBe(0);
+      expect(ran.stdout.trim()).toBe("ok 49");
+
+      const browserHook = entangleWasmBrowserLoaderWithSidecars({
+        loaderSource: "export {};\n",
+        wasmBytes: bound.bytes,
+        softFold: true,
+      });
+      expect(browserHook.code).toContain("var softFold = true;");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves sidecarEntangleSoftFold on the Node loader auto-wired by protectTarget", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bla-wasm-loader-protect-softfold-"));
+    try {
+      const entry = join(dir, "core.wasm");
+      writeFileSync(entry, fixtureComputeScore());
+      writeFileSync(join(dir, "sib.bin"), "sidecar-payload\n", "utf8");
+      writeFileSync(join(dir, "loader.cjs"), LOADER_BODY, "utf8");
+
+      const res = protectTarget({
+        inputPath: entry,
+        outputPath: entry,
+        intensity: "balanced",
+        seed: "pt-wasm-loader-softfold",
+        wasmPreserveExports: ["compute_score"],
+        sidecarEntangle: true,
+        sidecarEntanglePaths: ["sib.bin"],
+        sidecarEntangleSoftFold: true,
+        inPlace: true,
+      });
+      expect(res.sidecarEntangle).toBe(true);
+      expect(res.wasmSidecarLoaderHookApplied).toBe(true);
+
+      rmSync(join(dir, "sib.bin"));
+      const ran = runLoader(dir, readFileSync(join(dir, "loader.cjs"), "utf8"));
+      expect(ran.status, ran.stdout || ran.stderr).toBe(0);
+      expect(ran.stdout.trim()).toBe("ok 49");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

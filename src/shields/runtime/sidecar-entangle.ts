@@ -1633,6 +1633,7 @@ export function entangleWasmLoaderWithSidecars(options: {
   readonly wasmBytes: Uint8Array;
   readonly carrier?: SidecarJsCarrier;
   readonly baseDir?: string;
+  readonly softFold?: boolean;
 }): {
   readonly code: string;
   readonly inject: SidecarWasmLoaderInjectResult;
@@ -1644,6 +1645,7 @@ export function entangleWasmLoaderWithSidecars(options: {
     carrier: options.carrier ??
       (parseNodeRuntimeJavaScript(options.loaderSource).sourceType === "module" ? "module" : "commonjs"),
     baseDir: options.baseDir,
+    softFold: options.softFold === true,
   });
   return {
     code: prependWasmSidecarLoaderHook(options.loaderSource, inject.preamble),

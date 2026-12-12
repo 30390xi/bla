@@ -342,6 +342,7 @@ export function entangleWasmBrowserLoaderWithSidecars(options: {
   readonly wasmBytes: Uint8Array;
   readonly carrier?: BrowserWasmLoaderCarrier;
   readonly baseUrl?: string;
+  readonly softFold?: boolean;
 }): {
   readonly code: string;
   readonly inject: SidecarWasmBrowserLoaderInjectResult;
@@ -352,6 +353,7 @@ export function entangleWasmBrowserLoaderWithSidecars(options: {
     codeIdentityHex,
     carrier: options.carrier,
     baseUrl: options.baseUrl,
+    softFold: options.softFold === true,
   });
   return {
     code: prependWasmSidecarLoaderHook(options.loaderSource, inject.preamble),
