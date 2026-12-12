@@ -328,6 +328,7 @@ function applySidecarWasmLoaderAutoWire(options: {
   readonly wasmBasenames: readonly string[];
   readonly outputDir: string;
   readonly sourceDir: string;
+  readonly softFold?: boolean;
 }): { applied: boolean; destPath?: string } {
   const search = [options.outputDir];
   if (options.sourceDir !== options.outputDir) search.push(options.sourceDir);
@@ -356,6 +357,7 @@ function applySidecarWasmLoaderAutoWire(options: {
     loaderSource: found.source,
     wasmBytes: options.wasmBytes,
     carrier,
+    softFold: options.softFold === true,
   });
   if (entangled.code === found.source && destPath === found.absPath) {
     return found.source.includes(WASM_SIDECAR_LOADER_MARKER)
@@ -1513,6 +1515,7 @@ function protectTargetInner(
           wasmBasenames: [basename(absInput), basename(absOutput)],
           outputDir: dirname(absOutput),
           sourceDir: dirname(absInput),
+          softFold: options.sidecarEntangleSoftFold === true,
         });
         if (hook.applied) wasmSidecarLoaderHookApplied = true;
       }
