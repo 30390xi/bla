@@ -79,7 +79,7 @@ window.BLA_I18N = {
     "hero.pill.blue": "BL = Blue Defense (Blind LLM Agents)",
     "hero.title": 'Protect Build Artifacts.<br /><span class="text-blue">Disrupt Automated Reverse Engineering.</span>',
     "hero.subtitle":
-      "One MCP server and CLI for auditing, protecting, and verifying JavaScript, Electron, WebAssembly, Python, SQLite, AI Models, and Native Binaries against AI reverse-engineering workflows—while preserving 100% of original runtime behavior.",
+      "One MCP server and CLI for auditing, protecting, and verifying JavaScript, Electron, WebAssembly, Python, SQLite, AI Models, and Native Binaries against AI reverse-engineering workflows—while preserving equivalent runtime behavior (format-specific execution, query, or structural checks; not every check is an executable equivalence test — run your own consumer tests before release).",
     "hero.copy": "Copy",
     "hero.copied": "Copied ✓",
     "hero.cmd.harden": "One-Click Harden",
@@ -88,7 +88,7 @@ window.BLA_I18N = {
     "hero.m1.label": "GitHub Trending",
     "hero.m2.label": "Supported Artifact Formats",
     "hero.m3.label": "MCP Defense Tools",
-    "hero.m4.label": "100% Runtime Equivalence",
+    "hero.m4.label": "Fixture Checks Passed",
     "trending.eyebrow": "🏆 GitHub Trending Leaderboard",
     "trending.title": "We Hit #5 on GitHub Trending",
     "trending.desc": "Ranked #5 Repository of the Day worldwide on GitHub Trending, verified by Trendshift.",
