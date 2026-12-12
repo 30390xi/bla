@@ -334,7 +334,12 @@ export function inspectPcapCapture(bytes: Buffer): PcapInspection {
       }
       at = nextAt;
       packetCount++;
-      if (packetCount > 100_000) break;
+      // Stopping at the cap leaves bytes unread: the framing is not exact
+      // even when every record read so far was well-formed.
+      if (packetCount > 100_000) {
+        truncated = true;
+        break;
+      }
     }
     exactFraming = !truncated && at === bytes.length;
   }
