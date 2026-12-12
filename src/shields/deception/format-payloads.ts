@@ -6,8 +6,20 @@ import {
 } from "./canary-honeypot.js";
 import {
   generateSystemDiagnosticDecoy,
+  type DiagnosticTargetPlatform,
   type SystemDiagnosticDecoyResult,
 } from "./system-diagnostic-decoy.js";
+
+export interface FormatPayloadOptions {
+  /**
+   * Target OS for the diagnostic catalog. `"windows"` plants the WinDbg/PDB
+   * rabbit holes, `"linux"` the ELF/GNU-hash ones; omitted keeps the default
+   * mixed catalog (prior behaviour for every existing caller). `"darwin"`
+   * currently maps to the default catalog, which already leads with a macOS
+   * entry — there is no separate darwin catalog yet.
+   */
+  readonly platform?: DiagnosticTargetPlatform;
+}
 import {
   generateCognitiveArmorTrigger,
   type CognitiveArmorTriggerResult,
@@ -31,9 +43,12 @@ export interface FormatDeceptionPayloads {
 export function buildCanaryAndDiagnosticPayloads(
   prng: SeededPrng,
   intensity: ProtectionIntensity = "balanced",
+  options: FormatPayloadOptions = {},
 ): FormatDeceptionPayloads {
   const canary = generateCanaryHoneypot(prng, intensity);
-  const diagnostics = generateSystemDiagnosticDecoy(prng, intensity);
+  const diagnostics = generateSystemDiagnosticDecoy(prng, intensity, {
+    ...(options.platform !== undefined ? { platform: options.platform } : {}),
+  });
   const cognitiveArmor = generateCognitiveArmorTrigger(prng, intensity);
   const textRecords = [
     ...canary.syntheticCanaryTokens.map(
