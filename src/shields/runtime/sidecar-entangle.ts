@@ -2699,7 +2699,11 @@ export function generateSidecarPycLoaderSnippet(
   lines.push(
     `                return _sc_buf_${tag}[:_sc_start_${tag}] + _sc_buf_${tag}[_sc_end_${tag}:]`,
   );
-  lines.push(`        return _sc_buf_${tag}[: max(0, _sc_at_${tag} - 5)]`);
+  // Unframed marker: not ours. Return the buffer untouched, exactly like
+  // `stripPycSidecarMarshalNote` on the TS side; truncating from a guessed
+  // offset would delete the tail of the marshaled code object and diverge
+  // the loader identity from the host identity.
+  lines.push(`        return _sc_buf_${tag}`);
   lines.push(`    def _sc_extract_${tag}(_sc_buf_${tag}):`);
   lines.push(`        _sc_at_${tag} = _sc_buf_${tag}.rfind(_sc_marker_b_${tag})`);
   lines.push(`        if _sc_at_${tag} < 0:`);
