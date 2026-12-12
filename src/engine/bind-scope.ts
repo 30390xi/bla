@@ -25,6 +25,9 @@ export const BIND_SCOPE_FILE_NAME = "bind-scope.json" as const;
 const MAX_BIND_SCOPE_BYTES = 1024 * 1024;
 /** The paired entry is source code, but the offline scan never needs more than this. */
 const MAX_BIND_SCOPE_ENTRY_BYTES = 8 * 1024 * 1024;
+const MAX_WALK_DEPTH = 6;
+const MAX_WALK_FILES = 200;
+const MAX_WALK_NOTES = 16;
 /** Greppable runtime marker — lint looks for this exact token. */
 export const BIND_SCOPE_RUNTIME_MARKER = "BLA_BIND_SCOPE_CHECK" as const;
 
@@ -548,17 +551,23 @@ export function lintBindScopeFile(
   };
 }
 
+function noteOnce(notes: string[], note: string): void {
+  if (notes.length >= MAX_WALK_NOTES || notes.includes(note)) return;
+  notes.push(note);
+}
+
 function walkFiles(
   dir: string,
   out: string[],
   depth = 0,
-  notes?: string[],
+  notes: string[] = [],
 ): void {
-  if (depth > 6 || out.length > 200) {
-    notes?.push(
-      depth > 6
-        ? `walk stopped at the depth limit (6) under ${dir}`
-        : `walk stopped at the file limit (200) under ${dir}`,
+  if (depth > MAX_WALK_DEPTH || out.length > MAX_WALK_FILES) {
+    noteOnce(
+      notes,
+      depth > MAX_WALK_DEPTH
+        ? `walk stopped at the depth limit (${MAX_WALK_DEPTH}) under ${dir}`
+        : `walk stopped at the file limit (${MAX_WALK_FILES})`,
     );
     return;
   }
@@ -566,10 +575,13 @@ function walkFiles(
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (error) {
-    notes?.push(`cannot read ${dir}: ${(error as Error).message}`);
+    noteOnce(notes, `cannot read ${dir}: ${(error as Error).message}`);
     return;
   }
   for (const e of entries) {
+    // Collect one past the cap so the caller can prove more contracts existed,
+    // even when they all sit in a single directory.
+    if (out.length > MAX_WALK_FILES) return;
     if (e.name === "node_modules" || e.name === ".git" || e.name === ".bla-hardened") {
       continue;
     }
@@ -599,6 +611,10 @@ export function discoverAndLintBindScope(
     files.push(abs);
   } else {
     walkFiles(abs, files, 0, notes);
+    if (files.length > MAX_WALK_FILES) {
+      noteOnce(notes, `walk stopped at the file limit (${MAX_WALK_FILES})`);
+      files.length = MAX_WALK_FILES;
+    }
   }
   const reports = files.map((f) => {
     const entry = findDefaultEntry(dirname(f)) ?? findDefaultEntry(abs);
@@ -618,7 +634,7 @@ export function discoverAndLintBindScope(
       runtimeCheckPresent: false,
       truncated: true,
       oneLineAdvice:
-        `WARNING: bind-scope discovery is incomplete (${notes.length} cut-off(s): ${notes.join("; ")}); ` +
+        `WARNING: bind-scope discovery is incomplete (${notes.length} cut-off(s): ${notes.join("; ").slice(0, 400)}); ` +
         "raise the walk limits or lint the remaining contracts directly before treating the tree as clean.",
       honestyNote: HONESTY,
     });

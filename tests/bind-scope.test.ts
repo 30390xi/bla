@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
@@ -74,7 +75,6 @@ describe("bind-scope (Direction-4 honest code lock)", () => {
     for (let i = 0; i < 8; i++) {
       deep = join(deep, `level${i}`);
     }
-    const { mkdirSync } = require("node:fs") as typeof import("node:fs");
     mkdirSync(deep, { recursive: true });
     writeFileSync(join(deep, "bind-scope.json"), JSON.stringify(buildBindScopeContract({ domains: ["a.example"] }), null, 2));
 
@@ -83,6 +83,29 @@ describe("bind-scope (Direction-4 honest code lock)", () => {
     expect(gap, JSON.stringify(reports.map((r) => r.reasons))).toBeDefined();
     expect(gap!.path).toBe(dir);
     expect(gap!.shouldRefuseBankrupt).toBe(false);
+
+    const gates = scanPackagingGates({ directory: dir, intensity: "bankrupt" });
+    expect(gates.coverage.find((c) => c.gate === "bind-scope")?.truncated).toBe(true);
+  });
+
+  it("caps a flat directory past 200 contracts and keeps the cutoff advice bounded", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bla-bind-filecap-"));
+    const contract = JSON.stringify(buildBindScopeContract({ domains: ["a.example"] }));
+    for (let i = 0; i < 205; i++) {
+      writeFileSync(join(dir, `c${String(i).padStart(3, "0")}.bind-scope.json`), contract);
+    }
+    for (let i = 0; i < 40; i++) {
+      mkdirSync(join(dir, `z-sub-${String(i).padStart(3, "0")}`));
+    }
+
+    const reports = discoverAndLintBindScope(dir);
+    const contracts = reports.filter((r) => !r.reasons.includes("walk-truncated"));
+    const gap = reports.find((r) => r.reasons.includes("walk-truncated"));
+    expect(contracts).toHaveLength(200);
+    expect(gap).toBeDefined();
+    expect(gap!.truncated).toBe(true);
+    expect(gap!.shouldRefuseBankrupt).toBe(false);
+    expect(gap!.oneLineAdvice.length).toBeLessThan(700);
 
     const gates = scanPackagingGates({ directory: dir, intensity: "bankrupt" });
     expect(gates.coverage.find((c) => c.gate === "bind-scope")?.truncated).toBe(true);
