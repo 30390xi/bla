@@ -47,6 +47,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
+import {
+  readBoundedRegularFile,
+  type BoundedRegularFileRead,
+} from "../../core/bounded-read.js";
 import { isBuiltin } from "node:module";
 import {
   INTEGRITY_COVERAGE_SCHEMA,
@@ -376,6 +380,12 @@ export function collectSidecarVerifyParts(options: {
   readonly baseDir?: string;
   readonly requireBaseDir?: boolean;
   readonly missingPolicy: "marker" | "fail";
+  /**
+   * Ceiling for a disk sidecar read. Defaults to
+   * {@link MAX_SIDECAR_VERIFY_PART_BYTES}; tests lower it to exercise the
+   * bounded-read refusal without a 256 MiB fixture.
+   */
+  readonly maxBytes?: number;
 }): SidecarPartsCollection {
   const parts: SidecarBindingPart[] = [];
   for (const label of options.sidecarPaths) {
@@ -398,44 +408,42 @@ export function collectSidecarVerifyParts(options: {
       continue;
     }
     const abs = isAbsolute(label) ? label : join(options.baseDir, label);
+    // `statSync` + `readFileSync` followed a swapped symlink and enforced the
+    // ceiling on the pre-swap size. The shared reader pins the descriptor,
+    // refuses a link/FIFO/device, and enforces the size from `fstat`.
+    const ceiling = options.maxBytes ?? MAX_SIDECAR_VERIFY_PART_BYTES;
+    let read: BoundedRegularFileRead;
     try {
-      if (!existsSync(abs)) {
-        if (options.missingPolicy === "fail") {
-          return { ok: false, reason: `sidecar ${label} missing on disk` };
-        }
-        parts.push({
-          pathLabel: label,
-          bytes: new TextEncoder().encode(`missing:${label}`),
-        });
-        continue;
-      }
-      const st = statSync(abs);
-      if (st.isFile() && st.size > MAX_SIDECAR_VERIFY_PART_BYTES) {
-        return {
-          ok: false,
-          reason: `sidecar ${label} is ${st.size} bytes, above the ${MAX_SIDECAR_VERIFY_PART_BYTES}-byte offline-verify ceiling; refusing to read it whole`,
-        };
-      }
-      if (!st.isFile()) {
-        if (options.missingPolicy === "fail") {
-          return { ok: false, reason: `sidecar ${label} unreadable` };
-        }
-        parts.push({
-          pathLabel: label,
-          bytes: new TextEncoder().encode(`missing:${label}`),
-        });
-        continue;
-      }
-      parts.push({ pathLabel: label, bytes: readFileSync(abs) });
+      read = readBoundedRegularFile(abs, ceiling);
     } catch {
-      if (options.missingPolicy === "fail") {
-        return { ok: false, reason: `sidecar ${label} unreadable` };
-      }
-      parts.push({
-        pathLabel: label,
-        bytes: new TextEncoder().encode(`missing:${label}`),
-      });
+      // An open/read failure (EACCES, EIO, or a symlink swap refused by
+      // O_NOFOLLOW as ELOOP) is an unreadable sidecar, not an exception out of
+      // the verifier.
+      read = { kind: "not-regular", detail: "unreadable" };
     }
+    if (read.kind === "ok") {
+      parts.push({ pathLabel: label, bytes: read.bytes });
+      continue;
+    }
+    if (read.kind === "too-large") {
+      return {
+        ok: false,
+        reason: `sidecar ${label} is ${read.bytes} bytes, above the ${ceiling}-byte offline-verify ceiling; refusing to read it whole`,
+      };
+    }
+    if (options.missingPolicy === "fail") {
+      return {
+        ok: false,
+        reason:
+          read.kind === "missing"
+            ? `sidecar ${label} missing on disk`
+            : `sidecar ${label} unreadable`,
+      };
+    }
+    parts.push({
+      pathLabel: label,
+      bytes: new TextEncoder().encode(`missing:${label}`),
+    });
   }
   return { ok: true, parts };
 }
