@@ -52,7 +52,8 @@ export type BindScopeRefuseReason =
   | "schema-mismatch"
   | "oversized-contract"
   | "oversized-entry"
-  | "parse-error";
+  | "parse-error"
+  | "walk-truncated";
 
 export interface BindScopeLintReport {
   readonly schema: typeof BIND_SCOPE_SCHEMA;
@@ -62,6 +63,8 @@ export interface BindScopeLintReport {
   readonly reasons: readonly BindScopeRefuseReason[];
   readonly contract?: BindScopeContract;
   readonly runtimeCheckPresent: boolean;
+  /** True when discovery stopped at its walk limits; the inventory is incomplete. */
+  readonly truncated?: boolean;
   readonly oneLineAdvice: string;
   readonly honestyNote: string;
 }
@@ -545,12 +548,25 @@ export function lintBindScopeFile(
   };
 }
 
-function walkFiles(dir: string, out: string[], depth = 0): void {
-  if (depth > 6 || out.length > 200) return;
+function walkFiles(
+  dir: string,
+  out: string[],
+  depth = 0,
+  notes?: string[],
+): void {
+  if (depth > 6 || out.length > 200) {
+    notes?.push(
+      depth > 6
+        ? `walk stopped at the depth limit (6) under ${dir}`
+        : `walk stopped at the file limit (200) under ${dir}`,
+    );
+    return;
+  }
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    notes?.push(`cannot read ${dir}: ${(error as Error).message}`);
     return;
   }
   for (const e of entries) {
@@ -559,7 +575,7 @@ function walkFiles(dir: string, out: string[], depth = 0): void {
     }
     const full = join(dir, e.name);
     if (e.isDirectory()) {
-      walkFiles(full, out, depth + 1);
+      walkFiles(full, out, depth + 1, notes);
       continue;
     }
     if (e.name === BIND_SCOPE_FILE_NAME || e.name.endsWith(".bind-scope.json")) {
@@ -577,16 +593,37 @@ export function discoverAndLintBindScope(
   const abs = resolve(directory);
   if (!existsSync(abs)) return [];
   const files: string[] = [];
+  const notes: string[] = [];
   const st = statSync(abs);
   if (st.isFile()) {
     files.push(abs);
   } else {
-    walkFiles(abs, files);
+    walkFiles(abs, files, 0, notes);
   }
-  return files.map((f) => {
+  const reports = files.map((f) => {
     const entry = findDefaultEntry(dirname(f)) ?? findDefaultEntry(abs);
     return lintBindScopeFile(f, entry);
   });
+  // A capped or unreadable walk means the inventory is incomplete: an empty
+  // or short list must not read as a clean bind-scope scan. The gap report
+  // carries `walk-truncated` so `gateCoverage` marks the gate truncated
+  // (sibling lints name theirs `*-walk-truncated`); it does not refuse.
+  if (notes.length > 0) {
+    reports.push({
+      schema: BIND_SCOPE_SCHEMA,
+      path: abs,
+      ok: false,
+      shouldRefuseBankrupt: false,
+      reasons: ["walk-truncated"],
+      runtimeCheckPresent: false,
+      truncated: true,
+      oneLineAdvice:
+        `WARNING: bind-scope discovery is incomplete (${notes.length} cut-off(s): ${notes.join("; ")}); ` +
+        "raise the walk limits or lint the remaining contracts directly before treating the tree as clean.",
+      honestyNote: HONESTY,
+    });
+  }
+  return reports;
 }
 
 export function bindScopeRefuseMessage(

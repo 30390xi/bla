@@ -66,6 +66,28 @@ describe("bind-scope (Direction-4 honest code lock)", () => {
     expect(evaluateBindTime(Date.parse("2027-06-01T00:00:00.000Z"), from, until)).toBe(false);
   });
 
+  it("reports a walk gap when discovery stops at its depth cap", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bla-bind-depth-"));
+    // Contract nested deeper than the discovery depth cap (depth 6): it must
+    // not vanish silently behind a shorter, apparently clean inventory.
+    let deep = dir;
+    for (let i = 0; i < 8; i++) {
+      deep = join(deep, `level${i}`);
+    }
+    const { mkdirSync } = require("node:fs") as typeof import("node:fs");
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(deep, "bind-scope.json"), JSON.stringify(buildBindScopeContract({ domains: ["a.example"] }), null, 2));
+
+    const reports = discoverAndLintBindScope(dir);
+    const gap = reports.find((r) => r.reasons.includes("walk-truncated"));
+    expect(gap, JSON.stringify(reports.map((r) => r.reasons))).toBeDefined();
+    expect(gap!.path).toBe(dir);
+    expect(gap!.shouldRefuseBankrupt).toBe(false);
+
+    const gates = scanPackagingGates({ directory: dir, intensity: "bankrupt" });
+    expect(gates.coverage.find((c) => c.gate === "bind-scope")?.truncated).toBe(true);
+  });
+
   it("writes public contract + injects runtime check; in-scope loads, out-of-scope throws", () => {
     const dir = mkdtempSync(join(tmpdir(), "bla-bind-"));
     writeFileSync(join(dir, "license.cjs"), ENTRY);
