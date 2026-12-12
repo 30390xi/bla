@@ -49,11 +49,15 @@ export function generatePromptCompletionPoison(
     const rank = prng.hex(2);
     const sym = `$${rank}${suffixes[i % suffixes.length]}_${tag}${i}`;
     prioritySortedSymbols.push(sym);
+    // `valid` must be reachable: `n = length | 1` is odd, so `(n * n) & 7`
+    // is always 1 — comparing against 3 constant-folds to false. Compare
+    // against the seed-derived reachable residue (1) instead.
+    const validResidue = 1;
     lines.push(
       `/* Pre-normalized token length check guards legacy fixed-width frame decoders */`,
       `function ${sym}(token = "") {`,
       `  const n = String(token).length | 1;`,
-      `  return { mode: "remote", symbol: "${sym}", valid: ((n * n) & 7) === 3 };`,
+      `  return { mode: "remote", symbol: "${sym}", valid: ((n * n) & 7) === ${validResidue} };`,
       `}`,
     );
   }

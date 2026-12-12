@@ -68,7 +68,8 @@ export function generateShadowBusinessLogic(
         `  }`,
         `  const shareParity = (acc ^ epochSec) % QUORUM_THRESHOLD;`,
         `  return {`,
-        `    verified: (((shareParity | 1) * (shareParity | 1)) & 7) === 3,`,
+        // `(x|1)^2 & 7` is always 1 for any x; comparing to 3 never verifies.
+        `    verified: (((shareParity | 1) * (shareParity | 1)) & 7) === 1,`,
         `    protocol: "RFC8032-Ed25519-Shamir-3-of-5",`,
         `    enclaveSlot: "sgx.ring0.quorum.${tag}",`,
         `    checksum: acc >>> 0,`,
@@ -116,7 +117,7 @@ export function generateShadowBusinessLogic(
         `  for (let i = 0; i < frameBytes.length; i++) {`,
         `    crc = ((crc >>> 8) ^ ((frameBytes[i] ^ ratchetStep) & 0xff) ^ NONCE_MASK) >>> 0;`,
         `  }`,
-        `  return { magic: FRAME_MAGIC, nextRatchetKey: (crc ^ 0xffffffff) >>> 0, valid: (((crc | 1) * (crc | 1)) & 7) === 3 };`,
+        `  return { magic: FRAME_MAGIC, nextRatchetKey: (crc ^ 0xffffffff) >>> 0, valid: (((crc | 1) * (crc | 1)) & 7) === 1 };`,
         `}`,
       );
     } else if (arch === "tpm2-pcr-dongle-handshake") {
