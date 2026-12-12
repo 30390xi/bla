@@ -82,6 +82,13 @@ export interface JsShieldTransformResult {
   readonly chaffPayloadsEmbedded: number;
   readonly shadowHeapSlotsChurned: number;
   readonly electronProtocolsProtected?: number;
+  /**
+   * Binding names the scope renamer refused (constant-violating, conflicting,
+   * or decoy stems Babel would not rename). Those identifiers keep their
+   * original names in the output; naming them keeps the transform honest
+   * about how much of the identifier surface survived.
+   */
+  readonly renameSkippedBindings?: readonly string[];
   readonly memoryDiffShield: ShadowHeapChurnShieldResult;
   /** True when self-seal preamble was injected (issue #40.5). */
   readonly selfSealEnabled?: boolean;
@@ -2035,6 +2042,9 @@ export function transformJavaScriptWithBlaShield(
   // Declared early so every return path can report self-seal status (issue #40.5).
   let selfSealEnabled = false;
   let selfSealBindingName: string | undefined;
+  // Bindings the renamer refused; collected at both catch sites below and
+  // surfaced on the result so a silent skip never reads as a full rename.
+  const renameSkippedBindings: string[] = [];
 
   const hasExplicitLoaderOrFilename =
     options.loader !== undefined || options.filename !== undefined;
@@ -3297,6 +3307,22 @@ export function transformJavaScriptWithBlaShield(
       if (isCjsExportGlue(path.node)) return;
       for (const [name, binding] of Object.entries(path.scope.bindings)) {
         if (binding.scope !== path.scope) continue;
+        // Pinned *locals* keep their original names by design; name them so
+        // the report does not read as a full rename (see
+        // `renameSkippedBindings` on the result). Exported declarations are
+        // excluded: their names are the module's public surface, already
+        // reported via `exportedSymbols`, and a function renamed with its
+        // `.name` restored reads identically to a caller.
+        const isExportedDecl =
+          binding.path.parentPath?.isExportNamedDeclaration() === true ||
+          binding.path.parentPath?.parentPath?.isExportNamedDeclaration() === true;
+        const pinForSkip =
+          bindingsVisibleToDirectEval.has(binding.identifier) ||
+          withPinnedBindings.has(binding.identifier) ||
+          scopeModelPinnedBindings.has(binding.identifier);
+        if (pinForSkip && !isExportedDecl && !exportedNameSet.has(name)) {
+          renameSkippedBindings.push(name);
+        }
         if (bindingsVisibleToDirectEval.has(binding.identifier)) continue;
         // Function/class names remain obfuscated except when the source
         // actually reads their runtime .name (including constructor.name).
@@ -3394,7 +3420,9 @@ export function transformJavaScriptWithBlaShield(
             });
           }
         } catch {
-          // Binding may be constant-violating or conflict; skip safely
+          // Binding may be constant-violating or conflict; skip safely, but
+          // name it so the caller can see the identifier survived.
+          renameSkippedBindings.push(name);
         }
       }
     },
@@ -3843,7 +3871,8 @@ export function transformJavaScriptWithBlaShield(
           renameBindingAtSites(binding, name, fresh, injectedRenameSites);
           generatedNames.add(fresh);
         } catch {
-          /* keep original if scope refuses */
+          /* keep original if scope refuses; name it for the report */
+          renameSkippedBindings.push(name);
         }
       }
 
@@ -4392,6 +4421,9 @@ export function transformJavaScriptWithBlaShield(
       chaffPayloads.length + deceptionSuite.evidencePoison.lures.length,
     shadowHeapSlotsChurned: memoryDiffShield.mutableSlotsCount,
     electronProtocolsProtected,
+    ...(renameSkippedBindings.length > 0
+      ? { renameSkippedBindings: [...new Set(renameSkippedBindings)] }
+      : {}),
     memoryDiffShield,
     ...(selfSealEnabled ? { selfSealEnabled: true as const, selfSealBindingName: selfSealBindingName! } : {}),
   };
