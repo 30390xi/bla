@@ -72,6 +72,27 @@ describe("compileExcludeMatcher glob cost", () => {
     expect(() => compileExcludeMatcher(["a?*b?*c?*d?*e"])).toThrow(/glob pattern too complex/);
   });
 
+  it("clips an over-complex pattern embedded mid-message instead of echoing it whole", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bla-glob-clip-"));
+    try {
+      const longPattern = `a*a*a*a*x${"y".repeat(80)}`;
+      const res = await handleMcpRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "bla_discover", arguments: { directory: dir, exclude: [longPattern] } },
+      });
+      const result = res?.result as { isError?: boolean; structuredContent?: { error?: string } };
+      expect(result.isError).toBe(true);
+      const error = result.structuredContent?.error ?? "";
+      expect(error).toContain("glob pattern too complex");
+      expect(error).toContain("…");
+      expect(error.length).toBeLessThan(400);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reports an over-complex exclude as an MCP tool error without taking down the server", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bla-glob-cap-"));
     try {
