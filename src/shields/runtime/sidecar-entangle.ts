@@ -47,7 +47,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
-import { readBoundedRegularFile } from "../../core/bounded-read.js";
+import {
+  readBoundedRegularFile,
+  type BoundedRegularFileRead,
+} from "../../core/bounded-read.js";
 import { isBuiltin } from "node:module";
 import {
   INTEGRITY_COVERAGE_SCHEMA,
@@ -409,7 +412,15 @@ export function collectSidecarVerifyParts(options: {
     // ceiling on the pre-swap size. The shared reader pins the descriptor,
     // refuses a link/FIFO/device, and enforces the size from `fstat`.
     const ceiling = options.maxBytes ?? MAX_SIDECAR_VERIFY_PART_BYTES;
-    const read = readBoundedRegularFile(abs, ceiling);
+    let read: BoundedRegularFileRead;
+    try {
+      read = readBoundedRegularFile(abs, ceiling);
+    } catch {
+      // An open/read failure (EACCES, EIO, or a symlink swap refused by
+      // O_NOFOLLOW as ELOOP) is an unreadable sidecar, not an exception out of
+      // the verifier.
+      read = { kind: "not-regular", detail: "unreadable" };
+    }
     if (read.kind === "ok") {
       parts.push({ pathLabel: label, bytes: read.bytes });
       continue;

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
@@ -58,4 +58,26 @@ describe("collectSidecarVerifyParts reads through a bounded, no-follow reader", 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "reports an unreadable regular sidecar instead of throwing out of the verifier",
+    () => {
+      const dir = scratch("eacces");
+      const file = join(dir, "sib.bin");
+      try {
+        writeFileSync(file, "payload");
+        chmodSync(file, 0o000);
+        const parts = collectSidecarVerifyParts({
+          sidecarPaths: ["sib.bin"],
+          baseDir: dir,
+          missingPolicy: "fail",
+        });
+        expect(parts.ok).toBe(false);
+        if (!parts.ok) expect(parts.reason).toContain("unreadable");
+      } finally {
+        chmodSync(file, 0o600);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
