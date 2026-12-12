@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
@@ -64,6 +65,50 @@ describe("bind-scope (Direction-4 honest code lock)", () => {
     expect(evaluateBindTime(Date.parse("2026-06-01T00:00:00.000Z"), from, until)).toBe(true);
     expect(evaluateBindTime(Date.parse("2025-06-01T00:00:00.000Z"), from, until)).toBe(false);
     expect(evaluateBindTime(Date.parse("2027-06-01T00:00:00.000Z"), from, until)).toBe(false);
+  });
+
+  it("reports a walk gap when discovery stops at its depth cap", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bla-bind-depth-"));
+    // Contract nested deeper than the discovery depth cap (depth 6): it must
+    // not vanish silently behind a shorter, apparently clean inventory.
+    let deep = dir;
+    for (let i = 0; i < 8; i++) {
+      deep = join(deep, `level${i}`);
+    }
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(deep, "bind-scope.json"), JSON.stringify(buildBindScopeContract({ domains: ["a.example"] }), null, 2));
+
+    const reports = discoverAndLintBindScope(dir);
+    const gap = reports.find((r) => r.reasons.includes("walk-truncated"));
+    expect(gap, JSON.stringify(reports.map((r) => r.reasons))).toBeDefined();
+    expect(gap!.path).toBe(dir);
+    expect(gap!.shouldRefuseBankrupt).toBe(false);
+
+    const gates = scanPackagingGates({ directory: dir, intensity: "bankrupt" });
+    expect(gates.coverage.find((c) => c.gate === "bind-scope")?.truncated).toBe(true);
+  });
+
+  it("caps a flat directory past 200 contracts and keeps the cutoff advice bounded", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bla-bind-filecap-"));
+    const contract = JSON.stringify(buildBindScopeContract({ domains: ["a.example"] }));
+    for (let i = 0; i < 205; i++) {
+      writeFileSync(join(dir, `c${String(i).padStart(3, "0")}.bind-scope.json`), contract);
+    }
+    for (let i = 0; i < 40; i++) {
+      mkdirSync(join(dir, `z-sub-${String(i).padStart(3, "0")}`));
+    }
+
+    const reports = discoverAndLintBindScope(dir);
+    const contracts = reports.filter((r) => !r.reasons.includes("walk-truncated"));
+    const gap = reports.find((r) => r.reasons.includes("walk-truncated"));
+    expect(contracts).toHaveLength(200);
+    expect(gap).toBeDefined();
+    expect(gap!.truncated).toBe(true);
+    expect(gap!.shouldRefuseBankrupt).toBe(false);
+    expect(gap!.oneLineAdvice.length).toBeLessThan(700);
+
+    const gates = scanPackagingGates({ directory: dir, intensity: "bankrupt" });
+    expect(gates.coverage.find((c) => c.gate === "bind-scope")?.truncated).toBe(true);
   });
 
   it("writes public contract + injects runtime check; in-scope loads, out-of-scope throws", () => {

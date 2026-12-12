@@ -25,6 +25,9 @@ export const BIND_SCOPE_FILE_NAME = "bind-scope.json" as const;
 const MAX_BIND_SCOPE_BYTES = 1024 * 1024;
 /** The paired entry is source code, but the offline scan never needs more than this. */
 const MAX_BIND_SCOPE_ENTRY_BYTES = 8 * 1024 * 1024;
+const MAX_WALK_DEPTH = 6;
+const MAX_WALK_FILES = 200;
+const MAX_WALK_NOTES = 16;
 /** Greppable runtime marker — lint looks for this exact token. */
 export const BIND_SCOPE_RUNTIME_MARKER = "BLA_BIND_SCOPE_CHECK" as const;
 
@@ -52,7 +55,8 @@ export type BindScopeRefuseReason =
   | "schema-mismatch"
   | "oversized-contract"
   | "oversized-entry"
-  | "parse-error";
+  | "parse-error"
+  | "walk-truncated";
 
 export interface BindScopeLintReport {
   readonly schema: typeof BIND_SCOPE_SCHEMA;
@@ -62,6 +66,8 @@ export interface BindScopeLintReport {
   readonly reasons: readonly BindScopeRefuseReason[];
   readonly contract?: BindScopeContract;
   readonly runtimeCheckPresent: boolean;
+  /** True when discovery stopped at its walk limits; the inventory is incomplete. */
+  readonly truncated?: boolean;
   readonly oneLineAdvice: string;
   readonly honestyNote: string;
 }
@@ -545,21 +551,43 @@ export function lintBindScopeFile(
   };
 }
 
-function walkFiles(dir: string, out: string[], depth = 0): void {
-  if (depth > 6 || out.length > 200) return;
+function noteOnce(notes: string[], note: string): void {
+  if (notes.length >= MAX_WALK_NOTES || notes.includes(note)) return;
+  notes.push(note);
+}
+
+function walkFiles(
+  dir: string,
+  out: string[],
+  depth = 0,
+  notes: string[] = [],
+): void {
+  if (depth > MAX_WALK_DEPTH || out.length > MAX_WALK_FILES) {
+    noteOnce(
+      notes,
+      depth > MAX_WALK_DEPTH
+        ? `walk stopped at the depth limit (${MAX_WALK_DEPTH}) under ${dir}`
+        : `walk stopped at the file limit (${MAX_WALK_FILES})`,
+    );
+    return;
+  }
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    noteOnce(notes, `cannot read ${dir}: ${(error as Error).message}`);
     return;
   }
   for (const e of entries) {
+    // Collect one past the cap so the caller can prove more contracts existed,
+    // even when they all sit in a single directory.
+    if (out.length > MAX_WALK_FILES) return;
     if (e.name === "node_modules" || e.name === ".git" || e.name === ".bla-hardened") {
       continue;
     }
     const full = join(dir, e.name);
     if (e.isDirectory()) {
-      walkFiles(full, out, depth + 1);
+      walkFiles(full, out, depth + 1, notes);
       continue;
     }
     if (e.name === BIND_SCOPE_FILE_NAME || e.name.endsWith(".bind-scope.json")) {
@@ -577,16 +605,41 @@ export function discoverAndLintBindScope(
   const abs = resolve(directory);
   if (!existsSync(abs)) return [];
   const files: string[] = [];
+  const notes: string[] = [];
   const st = statSync(abs);
   if (st.isFile()) {
     files.push(abs);
   } else {
-    walkFiles(abs, files);
+    walkFiles(abs, files, 0, notes);
+    if (files.length > MAX_WALK_FILES) {
+      noteOnce(notes, `walk stopped at the file limit (${MAX_WALK_FILES})`);
+      files.length = MAX_WALK_FILES;
+    }
   }
-  return files.map((f) => {
+  const reports = files.map((f) => {
     const entry = findDefaultEntry(dirname(f)) ?? findDefaultEntry(abs);
     return lintBindScopeFile(f, entry);
   });
+  // A capped or unreadable walk means the inventory is incomplete: an empty
+  // or short list must not read as a clean bind-scope scan. The gap report
+  // carries `walk-truncated` so `gateCoverage` marks the gate truncated
+  // (sibling lints name theirs `*-walk-truncated`); it does not refuse.
+  if (notes.length > 0) {
+    reports.push({
+      schema: BIND_SCOPE_SCHEMA,
+      path: abs,
+      ok: false,
+      shouldRefuseBankrupt: false,
+      reasons: ["walk-truncated"],
+      runtimeCheckPresent: false,
+      truncated: true,
+      oneLineAdvice:
+        `WARNING: bind-scope discovery is incomplete (${notes.length} cut-off(s): ${notes.join("; ").slice(0, 400)}); ` +
+        "raise the walk limits or lint the remaining contracts directly before treating the tree as clean.",
+      honestyNote: HONESTY,
+    });
+  }
+  return reports;
 }
 
 export function bindScopeRefuseMessage(
