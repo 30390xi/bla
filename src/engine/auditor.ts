@@ -587,10 +587,10 @@ const TEXT_AUDIT_FORMATS: ReadonlySet<ArtifactFormat> = new Set<ArtifactFormat>(
  * `unreadableFiles` and returns a `partial` report; the single-file path threw,
  * so `bla audit app.js --json` printed a bare EPERM and no JSON at all.
  *
- * Text/source formats go through the shared bounded, no-follow reader: a text
- * file is scanned in memory, so a multi-gigabyte or sparse one must be named
- * rather than loaded. Binary containers keep the uncapped read on purpose (see
- * `#295` and `AuditTargetOptions.maxTextBytes`).
+ * Text/source formats are stat'ed first and refused above `maxTextBytes`
+ * before `readFileSync`: a text file is scanned in memory, so a multi-gigabyte
+ * or sparse one must be named rather than loaded. Binary containers keep the
+ * uncapped read on purpose (see `#295` and `AuditTargetOptions.maxTextBytes`).
  */
 function readAuditTargetBytes(
   absPath: string,
