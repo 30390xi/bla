@@ -82,6 +82,27 @@ describe("walkBounded file-cap truncation callback", () => {
     expect(truncated).toBe(0);
   });
 
+  it("stays silent at the exact cap when the remaining subtree holds no acceptable file", () => {
+    const dir = dirWithFiles("exact-empty-subtree", 4);
+    // Sorted last (`zzz` after `f0.js`..`f3.js`), so the walk meets this
+    // subtree only after the cap is already full.
+    mkdirSync(join(dir, "zzz-empty"), { recursive: true });
+    writeFileSync(join(dir, "zzz-empty", "notes.txt"), "");
+
+    let truncated = 0;
+    const files = walkBounded(dir, {
+      maxDepth: 4,
+      maxFiles: 4,
+      sortEntries: true,
+      accept: (_full, name) => name.endsWith(".js"),
+      onTruncated: () => {
+        truncated += 1;
+      },
+    });
+    expect(files).toHaveLength(4);
+    expect(truncated).toBe(0);
+  });
+
   it("flags the seal-sidecar gate when more seal files exist than its walk cap", () => {
     const dir = join(scratch, "seals");
     mkdirSync(dir, { recursive: true });

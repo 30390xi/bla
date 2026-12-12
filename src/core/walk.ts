@@ -95,13 +95,12 @@ export function walkBounded(root: string, options: BoundedWalkOptions): string[]
           );
           continue;
         }
-        // Report the file cap only when it actually cuts off a subtree or an
-        // acceptable file: a tree holding exactly `maxFiles` accepted files
-        // followed only by skipped entries is a complete walk, not a cutoff.
-        if (out.length >= maxFiles) {
-          reportFileCap(dir);
-          return;
-        }
+        // Report the file cap only when it actually cuts off an acceptable
+        // file: a tree holding exactly `maxFiles` accepted files followed
+        // only by skipped entries — or subtrees holding no acceptable file —
+        // is a complete walk, not a cutoff. Subtrees are therefore still
+        // visited at the cap; the file branch below reports the cap when it
+        // meets the first acceptable file it cannot keep.
         visit(fullDir, depth + 1);
         continue;
       }
