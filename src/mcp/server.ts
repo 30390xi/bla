@@ -2979,7 +2979,21 @@ export async function handleMcpRequest(
             // A recorded skip is not a success either: `ProtectionResult` carries
             // `protectionSkipped` when a shield refused to touch the artifact, and
             // an agent that sees `isError: false` would build on it.
-            if (name === "bla_protect" && report.protectionSkipped !== undefined) refused = true;
+            // Mirror the CLI partial-protection rule exactly (`cli.ts` protect):
+            // skipped, inline scripts that shipped unprotected, or any warning
+            // (un-deployable runtime, dropped Node binding, cut-off sibling glob).
+            if (name === "bla_protect") {
+              const metrics = report.metrics as
+                | { readonly inlineScriptsFailed?: number }
+                | undefined;
+              if (
+                report.protectionSkipped !== undefined ||
+                (metrics?.inlineScriptsFailed ?? 0) > 0 ||
+                ((report.protectionWarnings as readonly string[] | undefined)?.length ?? 0) > 0
+              ) {
+                refused = true;
+              }
+            }
             // A later bla_harden / bla_lint must recognise every file BLA wrote,
             // not just the primary output, as hardened output.
             for (const path of written) registerBlaOutput(path);
@@ -3089,6 +3103,9 @@ export async function handleMcpRequest(
               .map((c) => c.id),
             reaLimitsTargetedCount: Object.keys(reaLimitsTargeted ?? {}).length,
           };
+          // Mirror the CLI: `bla doctor` exits 1 when unhealthy. An agent that
+          // only reads `isError` must not proceed as if every engine is ready.
+          if (doctor.healthy === false) refused = true;
         } else if (name === "bla_inspect_release") {
           const maxFiles = optionalCount(args.max_files);
           const maxTotalBytes = optionalCount(args.max_total_bytes);
