@@ -33,8 +33,11 @@ export function globToRegExp(pattern: string): RegExp {
   const countWildcard = (): void => {
     chainedWildcards += 1;
     if (chainedWildcards > MAX_GLOB_WILDCARDS_PER_SEGMENT) {
+      // The pattern is project/config-supplied; echo only a clipped head so a
+      // pathological pattern cannot flood the tool error that reports it.
+      const shown = pattern.length > 40 ? `${pattern.slice(0, 40)}…` : pattern;
       throw new Error(
-        `glob pattern too complex: "${pattern}" chains more than ${MAX_GLOB_WILDCARDS_PER_SEGMENT} wildcards in one path segment; such a pattern backtracks exponentially instead of matching`,
+        `glob pattern too complex: "${shown}" chains more than ${MAX_GLOB_WILDCARDS_PER_SEGMENT} wildcards in one path segment; such a pattern backtracks exponentially instead of matching`,
       );
     }
   };
