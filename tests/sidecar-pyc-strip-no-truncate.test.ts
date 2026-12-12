@@ -1,5 +1,11 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { python3, PY3 } from "./helpers/python-interpreter.js";
 import {
+  generateSidecarPycLoaderSnippet,
   PYC_SIDECAR_MARSHAL_MARKER,
   stripPycSidecarMarshalNote,
 } from "../src/shields/runtime/sidecar-entangle.js";
@@ -39,6 +45,56 @@ function bodyWithFramedRecord(): Buffer {
     Buffer.from("AFTER", "latin1"),
   ]);
 }
+
+describe("generated Python strip matches the TS strip on unframed markers", () => {
+  it.skipIf(!PY3)("generated _sc_strip leaves an unframed marker byte-identical", () => {
+    const body = bodyWithUnframedMarker();
+    const { preamble } = generateSidecarPycLoaderSnippet({
+      codeIdentityHex: "a".repeat(64),
+      pycRelPaths: ["sample.pyc"],
+    });
+    // Extract the generated `_sc_strip_<tag>` function source and run it
+    // against the unframed-marker body. The TS strip leaves such a body
+    // byte-identical (see below); the Python strip must do the same, or the
+    // loader's code identity diverges from the host identity and legitimate
+    // .pyc files brick at import.
+    const stripMatch = preamble.match(/def (_sc_strip_[0-9a-f]+)\(/);
+    expect(stripMatch).not.toBeNull();
+    const tag = stripMatch![1]!.replace("_sc_strip_", "");
+    const markerLiteral = JSON.stringify(PYC_SIDECAR_MARSHAL_MARKER);
+    const dir = mkdtempSync(join(tmpdir(), "bla-pyc-strip-py-"));
+    try {
+      const script = join(dir, "probe.py");
+      const payload = join(dir, "body.bin");
+      writeFileSync(payload, body);
+      const lines = preamble.split("\n");
+      const start = lines.findIndex((l) => l.includes(`def _sc_strip_${tag}(`));
+      const end = lines.findIndex(
+        (l, i) => i > start && l.startsWith("    def _sc_extract_"),
+      );
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(end).toBeGreaterThan(start);
+      const stripSource = lines.slice(start, end).join("\n").replace(/^    /gm, "");
+      writeFileSync(
+        script,
+        [
+          `import pathlib`,
+          `_sc_marker_b_${tag} = ${markerLiteral}.encode("utf-8")`,
+          stripSource,
+          `_buf = pathlib.Path(${JSON.stringify(payload)}).read_bytes()`,
+          `_out = _sc_strip_${tag}(_buf)`,
+          `print("identical" if _out == _buf else f"truncated out={len(_out)} in={len(_buf)}")`,
+        ].join("\n") + "\n",
+        "utf8",
+      );
+      const run = spawnSync(python3(), [script], { cwd: dir, encoding: "utf8", timeout: 15_000 });
+      expect(run.stderr).toBe("");
+      expect(run.stdout.trim()).toBe("identical");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("stripPycSidecarMarshalNote removes only its own framed record", () => {
   it("leaves the artifact byte-identical when the marker is not framed", () => {
