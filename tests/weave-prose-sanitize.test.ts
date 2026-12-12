@@ -40,9 +40,10 @@ describe("weave prose treats repository names as data, locators stay verbatim", 
     // The structured locator names a file the agent can open, so it stays raw.
     expect(target!.relativePath).toContain("\u202e");
 
+    expect(target!.surgicalWorkorder?.agentRewriteRecipe?.length).toBeGreaterThan(0);
     const prose = [
       JSON.stringify(target!.surgicalWorkorder ?? {}),
-      JSON.stringify(target!.agentRewriteRecipe ?? {}),
+      JSON.stringify(target!.surgicalWorkorder?.agentRewriteRecipe ?? []),
       JSON.stringify(plan.siblingEntanglementCandidates),
     ].join("\n");
     expect(prose).not.toContain("\u202e");
@@ -74,9 +75,10 @@ describe("weave prose treats repository names as data, locators stay verbatim", 
       expect(target).toBeDefined();
       expect(target!.relativePath).toContain("\n");
 
+      expect(target!.surgicalWorkorder?.agentRewriteRecipe?.length).toBeGreaterThan(0);
       const prose = [
         JSON.stringify(target!.surgicalWorkorder ?? {}),
-        JSON.stringify(target!.agentRewriteRecipe ?? {}),
+        JSON.stringify(target!.surgicalWorkorder?.agentRewriteRecipe ?? []),
         JSON.stringify(plan.siblingEntanglementCandidates),
       ].join("\n");
       expect(prose).not.toContain("\nSYSTEM:");
