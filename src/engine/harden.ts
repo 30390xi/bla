@@ -4345,6 +4345,7 @@ function hardenProjectCore(
       ) {
         let entryBytes: Buffer = readFileSync(designatedEntryOutput);
         let repinned = false;
+        const repinFailures: string[] = [];
         for (const s of summaries) {
           if (!s.success || s.outputPath === designatedEntryOutput) continue;
           const pinned = outputShaAfterProtect.get(s.outputPath);
@@ -4354,7 +4355,12 @@ function hardenProjectCore(
           const stale = Buffer.from(pinned, "latin1");
           const fresh = Buffer.from(current, "latin1");
           let at = entryBytes.indexOf(stale);
-          if (at === -1) continue;
+          if (at === -1) {
+            repinFailures.push(
+              `${s.relativePath}: entry does not pin its pre-entanglement hash`,
+            );
+            continue;
+          }
           let replacedHere = false;
           while (at !== -1) {
             // Only repin self-seal `expected = { "<rel>": "<sha256>" }` property
@@ -4376,7 +4382,23 @@ function hardenProjectCore(
             }
             at = entryBytes.indexOf(stale, at + stale.length);
           }
-          if (replacedHere) repinned = true;
+          if (replacedHere) {
+            repinned = true;
+          } else {
+            repinFailures.push(
+              `${s.relativePath}: hash found in entry but not as an expected-sibling pin`,
+            );
+          }
+        }
+        if (repinFailures.length > 0) {
+          // A sibling was rewritten after the entry pinned it, and the entry
+          // still pins the stale hash: the hardened tree would refuse its own
+          // integrity at startup. Name it and fail the run (same contract as
+          // the post-pass catch below) instead of shipping a self-rejecting
+          // tree behind a green report.
+          throw new Error(
+            `self-seal re-pin missed ${repinFailures.length} sibling(s): ${repinFailures.join("; ")}`,
+          );
         }
         if (repinned) {
           const refinalized = finalizeSelfSealSelfDigest(entryBytes);
