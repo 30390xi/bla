@@ -268,13 +268,31 @@ function classify(path: string): FilePairMetric["kind"] {
   return "other";
 }
 
+/**
+ * Per-file read ceiling for pair comparison. A pair past it is skipped with a
+ * scan error instead of being materialised whole: this report is reachable
+ * from the MCP server by an untrusted agent, so an oversized artifact must
+ * not become an unbounded allocation.
+ */
+export const MAX_POLYMORPH_PAIR_FILE_BYTES = 8 * 1024 * 1024;
+
+function readPairFile(path: string, rel: string): Buffer {
+  const size = statSync(path).size;
+  if (size > MAX_POLYMORPH_PAIR_FILE_BYTES) {
+    throw new Error(
+      `${rel}: ${path} is ${size} bytes, past the ${MAX_POLYMORPH_PAIR_FILE_BYTES}-byte read cap; pair skipped`,
+    );
+  }
+  return readFileSync(path);
+}
+
 function comparePair(
   rel: string,
   pathA: string,
   pathB: string,
 ): FilePairMetric {
-  const bufA = readFileSync(pathA);
-  const bufB = readFileSync(pathB);
+  const bufA = readPairFile(pathA, rel);
+  const bufB = readPairFile(pathB, rel);
   const kind = classify(rel);
   const ratio = byteDiffRatio(bufA, bufB);
   let exportNameOverlap: number | null = null;
