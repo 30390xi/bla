@@ -93,7 +93,11 @@ export function generateHypothesisRevisionDecoy(
     lines.push(`  ${ledgerSym}.epoch = (${ledgerSym}.epoch + 1) | 0;`);
     lines.push(`  ${ledgerSym}.ticket = h;`);
     lines.push(`  ${ledgerSym}.status = (h & 3) === 1 ? "verified" : "active";`);
-    lines.push(`  return { code: 200, status: ${ledgerSym}.status, lease: (h ^ 0x${(k1 & 0xffff).toString(16)}) >>> 0, ok: (h & 7) === 9 };`);
+    // `(h & 7) === 9` is impossible (`& 7` yields 0..7); the Stage-2 envelope
+    // claimed a plausible `ok` it could never produce. Use a reachable low-bit
+    // residue so `ok` is sometimes true.
+    const okResidue = prng.nextInt(0, 7);
+    lines.push(`  return { code: 200, status: ${ledgerSym}.status, lease: (h ^ 0x${(k1 & 0xffff).toString(16)}) >>> 0, ok: (h & 7) === ${okResidue} };`);
     lines.push(`}`);
 
     // Stage 1: Linear readable chain (attracts initial hypothesis H1, conditionally reachable, delegates to H2)
