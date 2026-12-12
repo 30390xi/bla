@@ -6,6 +6,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.10.5] — 2026-12-12
+
+Emitter-pinned WASM sidecar enforcement, descriptor-pinned bounded sidecar reads, format-aware audit and polymorph read ceilings, seal/bind-scope/PCAP truncation honesty, weave prose sanitization with verbatim file locators, reachable deception predicates, self-seal launch and re-pin disclosure, MCP `bla_doctor`/`bla_protect` `isError` parity with CLI exit codes, and public equivalence wording alignment, integrating 24 verified PRs (22 community PRs thanks @DeryFerd, plus Babel and Rollup updates; 390 test files / 2,307 tests passing).
+
+### Security
+- **Emitter-pinned WASM sidecar enforcement (#565):** Node and browser WASM loader hooks bake `softFold` as an emitter-supplied literal instead of reading `note.softFold` out of the artifact (which is outside the binding digest), so editing one JSON boolean can no longer downgrade strip⇒fail to a no-op; `protectTarget` and both convenience wrappers forward `sidecarEntangleSoftFold` explicitly.
+- **Bounded, no-follow sidecar verify reads (#566):** `collectSidecarVerifyParts` shares `readBoundedRegularFile` (`src/core/bounded-read.ts`: `lstat` + `O_NOFOLLOW | O_NONBLOCK` + descriptor `fstat` ceiling) with `verify-sidecar`, refusing symlinked, FIFO, or oversized sidecars and keeping open/read failures inside the structured report.
+- **Per-format audit and polymorph read ceilings (#569, #577):** `auditTarget` stats single-file text/source targets (JS/TS/HTML/sourcemap/Python/plist) and names files above 64 MiB in `unreadableFiles` while keeping binary containers uncapped; `comparePolymorphArtifacts` skips pairs past an 8 MiB per-file ceiling (`MAX_POLYMORPH_PAIR_FILE_BYTES`) into `scanErrors` with `truncated: true` instead of materialising multi-GB buffers in the MCP server.
+- **Weave prose sanitization and verbatim file locators (#568):** prose interpolations of repository file paths and evidence in `bla_weave_plan` / `bla_verify_weave` go through `sanitizeAgentText` so crafted file names cannot inject newlines or bidi-reordered instructions, while structured `action.file` locators keep the verbatim path an agent can open.
+- **Clipped over-complex glob refusal (#574) and DEX `string_data` bounds (#578):** `globToRegExp` clips the echoed pattern to 40 characters in its refusal message; `readStringData` refuses a declared `utf16_size` exceeding the remaining buffer before scanning or decoding.
+
+### Added
+- **Complete deception suite result (#584) and diagnostic platform forwarding (#585):** `CounterReaDeceptionSuiteResult` exposes `promptCompletionPoison`, `diffNoise`, and `crashDecoy` alongside the other nine generator results; `buildCanaryAndDiagnosticPayloads` accepts `FormatPayloadOptions.platform` to select the Windows or Linux diagnostic catalog.
+- **JS rename-skip visibility (#586):** `JsShieldTransformResult.renameSkippedBindings` names non-exported local bindings the renamer deliberately pinned (direct `eval`, `with`, scope-model disagreements) or refused at runtime.
+- **Self-seal launch constraints in `nextSteps` (#567):** `hardenProject` names the inspector, preload, and monkey-patch flags (`--inspect*`, `--debug*`, `NODE_OPTIONS=--require` / `--import` / `-r`, patched `Function.prototype.toString` or `node:fs`, active `node:inspector`) that hard-fail self-seal rejects at startup, pointing at `self_seal_allow_inspector` / `--self-seal-allow-inspector` for debug builds.
+
+### Fixed
+- **Seal and bind-scope incomplete-scan visibility (#562, #576):** unparseable seal-named JSON sidecars report a non-refusing `seal-unparseable` warning instead of an empty finding list; bind-scope discovery emits a non-refusing `walk-truncated` gap report (`truncated: true` in `bla lint` `coverage`) on depth, file-count, or unreadable-directory cutoffs.
+- **Walk file-cap precision (#572) and PCAP packet-cap framing (#573):** `walkBounded` no longer reports a file-cap cutoff when the remaining subtree holds no acceptable file; `inspectPcapCapture` sets `truncated` when it stops at its 100,000-packet cap so `exactFraming` cannot be claimed for an unfinished scan.
+- **Python `.pyc` sidecar strip parity (#579):** the generated Python `_sc_strip` loader fallback returns unframed-marker buffers untouched (matching `stripPycSidecarMarshalNote`), preventing false `integrity binding mismatch` failures on `.pyc` files containing the marker as a customer constant.
+- **Reachable deception predicates (#580):** `shadow-business-logic`, `prompt-completion-poison`, and `hypothesis-revision-decoy` compare against reachable residues instead of impossible `((x|1)^2 & 7) === 3` / `(h & 7) === 9` checks that constant-folded to false.
+- **Self-seal re-pin failure visibility (#582):** `hardenProject` fails the run with `sidecarEntangleError` naming any sibling whose post-entanglement hash could not be re-pinned in the designated entry, instead of shipping a self-rejecting tree behind a green report.
+- **MCP `bla_doctor` / `bla_protect` `isError` parity (#583):** `bla_doctor` sets `isError: true` when `healthy` is false (CLI exit 1), and `bla_protect` applies the full CLI partial-protection rule (skip recorded, `inlineScriptsFailed > 0`, or any `protectionWarnings`; CLI exit 2).
+- **Tooling directives preserved during comment scrambling (#564) and `bench-harden` exit code (#563):** the JS comment scrambler keeps `@ts-*`, `eslint-*`, coverage-ignore, `#__PURE__`/`@__PURE__`, `@vite-ignore`, and webpack magic comments verbatim; `scripts/bench-harden.mjs` exits 1 when its run records any error.
+
+### Tests & Documentation
+- **Public equivalence wording and stale version facts (#587):** the English website hero, `llms.txt`, `STATE.md`, and `CONTRIBUTING.md` replace blanket "100% runtime equivalence / side-effect free" claims with the README's format-specific execution, query, or structural-check caveat; `SECURITY.md` lists `3.10.x` as supported and `STATE.md` counts all 7 `WEAVE_ACCEPTANCE_TESTS`.
+
+### Dependencies
+- **Babel 8.1.6 (#570) and Rollup 4.70.1 (#571):** lockfile updates for `@babel/parser`, `@babel/traverse`, and `@babel/types` (8.1.5 → 8.1.6) and devDependency `rollup` (4.70.0 → 4.70.1).
+
 ## [3.10.4] — 2026-12-12
 
 Direnv `.envrc` release-hygiene scanning, invisible-mark stripping in agent-facing weave instructions, MCP `bla_encrypt_strings` cleartext redaction, AST-verified encrypt-strings stub detection, WASM hydrate-dump `DataView`/typed-array coverage, browser-bundle HTML page-cap honesty, and IPC ambiguity counter precision, integrating 10 verified community PRs (thanks @DeryFerd; 379 test files / 2,266 tests passing).
