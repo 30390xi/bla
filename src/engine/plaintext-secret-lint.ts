@@ -49,10 +49,17 @@ export interface PlaintextSecretFinding {
   readonly evidence: string;
   /**
    * Verbatim sensitive value — INTERNAL ONLY (harden's plaintext-survivor
-   * needle scan). Do not serialize this field into shared reports; use
-   * `evidence` instead.
+   * needle scan), clipped to 200 characters + "…". Do not serialize this
+   * field into shared reports; use `evidence` instead.
    */
   readonly literal: string;
+  /**
+   * Full character length of the sensitive value before `literal` was clipped,
+   * so a consumer hashing the clipped needle can still report the real length
+   * and say when its digest covers only the scanned prefix. Absent on scan
+   * notices, which carry no literal.
+   */
+  readonly literalChars?: number;
   /** 1-based source line of the literal, when the extractor could place it. */
   readonly line?: number;
   /**
@@ -1053,10 +1060,11 @@ export function lintPlaintextSecretsSource(
       // Evidence goes into shareable reports (packaging gates, SARIF, CI
       // logs): never the secret bytes. Class + length + sha prefix is
       // enough to act on; the verbatim value lives only in `literal`,
-      // which is internal (harden's survivor-scan needle; previews clip
-      // it to 20 chars there).
+      // which is internal (harden's survivor-scan needle, clipped to 200
+      // characters here and hashed rather than echoed there).
       evidence: `redacted:${id}:${lit.length}:${sha256Prefix(lit)}`,
       literal: lit.length > 200 ? `${lit.slice(0, 200)}…` : lit,
+      literalChars: lit.length,
       ...(line !== undefined ? { line } : {}),
       ...(inRegex === true ? { inRegex: true as const } : {}),
     });

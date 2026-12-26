@@ -361,10 +361,18 @@ export interface HardenArtifactSummary {
     readonly count: number;
     readonly samples: readonly {
       readonly id: string;
-      /** Short SHA-256 prefix of the surviving literal; never the literal. */
+      /**
+       * Short SHA-256 prefix of the scanned literal text; never the literal
+       * itself. When `digestTruncated` is true the digest covers only the first
+       * 200 characters (the prefix the survivor scan matches).
+       */
       readonly preview: string;
+      /** Full character length of the surviving literal, even when clipped for hashing. */
       readonly chars: number;
+      /** Hex SHA-256 of the scanned literal text; see `digestTruncated`. */
       readonly sha256: string;
+      /** True when `chars` exceeds the 200-character scanned prefix that `sha256` covers. */
+      readonly digestTruncated?: true;
       readonly line?: number;
     }[];
   };
@@ -1185,7 +1193,7 @@ function findPlaintextSurvivors(
     if (flagged.length === 0) return {};
     const hardened = readFileSync(outputPath, "utf8");
     const seen = new Set<string>();
-    const samples: { id: string; preview: string; chars: number; sha256: string; line?: number }[] = [];
+    const samples: NonNullable<HardenArtifactSummary["plaintextSurvivors"]>["samples"][number][] = [];
     let count = 0;
     for (const finding of flagged) {
       // Findings clip long literals to 200 chars + "…".
@@ -1199,11 +1207,13 @@ function findPlaintextSurvivors(
       count += 1;
       if (samples.length < MAX_SURVIVOR_SAMPLES) {
         const digest = createHash("sha256").update(needle, "utf8").digest("hex");
+        const chars = finding.literalChars ?? needle.length;
         samples.push({
           id: finding.id,
           preview: `${digest.slice(0, 12)}…`,
-          chars: needle.length,
+          chars,
           sha256: digest,
+          ...(chars > needle.length ? { digestTruncated: true as const } : {}),
           ...(finding.line !== undefined ? { line: finding.line } : {}),
         });
       }
