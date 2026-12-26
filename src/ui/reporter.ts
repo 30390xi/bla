@@ -449,10 +449,16 @@ export function formatSmokeGateLines(smoke: HardenSmokeReport): string[] {
     .map((arg) => (/[\s"']/.test(arg) ? JSON.stringify(arg) : arg))
     .join(" ");
 
+  const scrubbedNote =
+    smoke.scrubbedEnvCount !== undefined && smoke.scrubbedEnvCount > 0
+      ? `  Env: withheld ${smoke.scrubbedEnvCount} credential-named variable(s) from the smoke child (smoke.scrubbedEnvCount).`
+      : undefined;
+
   if (!smoke.rolledBack && smoke.exitCode === 0 && !smoke.timedOut && smoke.error === undefined) {
     return [
       `Smoke: PASSED (exit 0 in ${smoke.durationMs} ms) — ${safe(renderedCmd)}`,
       "  Note: a smoke command is a user-chosen probe, not a proof of equivalence (functionalIntegrityVerified remains false).",
+      ...(scrubbedNote !== undefined ? [scrubbedNote] : []),
     ];
   }
 
@@ -472,6 +478,7 @@ export function formatSmokeGateLines(smoke: HardenSmokeReport): string[] {
     : "  Rollback: not run";
 
   const lines = [`Smoke: ${outcome} — ${safe(renderedCmd)}`, rollbackLine];
+  if (scrubbedNote !== undefined) lines.push(scrubbedNote);
   if (smoke.outputTail !== undefined && smoke.outputTail.trim().length > 0) {
     lines.push(`  Output${smoke.outputTruncated === true ? " (tail)" : ""}:`);
     for (const line of smoke.outputTail.split("\n").slice(-12)) {

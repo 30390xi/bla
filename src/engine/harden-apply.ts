@@ -961,28 +961,98 @@ export function parseSmokeCommand(command: string): string[] {
   return argv;
 }
 
-/**
- * Spawn the user's smoke command with `shell: false` in `cwd`, bounded by
- * `timeoutMs`. On timeout or abort, kills the child process tree (POSIX process
- * group via `detached: true`; Windows `taskkill /T /F`) before resolving.
- */
 const SENSITIVE_SMOKE_ENV_NAME =
-  /(?:^|_)(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|APIKEY|API_KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?|AUTH|SESSION|COOKIE|JWT|BEARER)(?:_|$)/i;
+  /(?:^|_)(?:TOKEN|SECRET\w*|PASSWORD|PASSWD|PASSPHRASE|APIKEY|ACCESSKEY|PRIVATEKEY|KEY|CREDENTIALS?|AUTH|AUTHORIZATION|SESSION|COOKIE|JWT|BEARER)(?:_|$)/i;
+/**
+ * `SSH_AUTH_SOCK` and friends hold an agent socket path, not a credential;
+ * withholding them breaks `git` / `ssh` inside an otherwise ordinary smoke run.
+ */
+const SMOKE_ENV_NAME_EXEMPT = /_AUTH_SOCK$/i;
+
+/**
+ * Environment for the smoke child plus how many inherited variables were
+ * withheld. Keeps PATH/SystemRoot and ordinary settings, but never hands the
+ * process arbitrary inherited credentials. Only the count is reported — never
+ * the withheld names or values.
+ */
+export function scrubSmokeEnvWithCount(env: NodeJS.ProcessEnv = process.env): {
+  readonly env: NodeJS.ProcessEnv;
+  readonly scrubbedCount: number;
+} {
+  const out: NodeJS.ProcessEnv = {};
+  let scrubbedCount = 0;
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) continue;
+    if (!SMOKE_ENV_NAME_EXEMPT.test(name) && SENSITIVE_SMOKE_ENV_NAME.test(name)) {
+      scrubbedCount += 1;
+      continue;
+    }
+    out[name] = value;
+  }
+  return { env: out, scrubbedCount };
+}
 
 /**
  * Environment for the smoke child: keep PATH/SystemRoot and ordinary settings,
  * but never hand the process arbitrary inherited credentials.
  */
 export function scrubSmokeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value === undefined) continue;
-    if (SENSITIVE_SMOKE_ENV_NAME.test(name)) continue;
-    out[name] = value;
-  }
-  return out;
+  return scrubSmokeEnvWithCount(env).env;
 }
 
+const WINDOWS_DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+
+/**
+ * Resolve a bare executable name against `PATH` without letting Windows
+ * `CreateProcess` search the child's working directory first — the repository
+ * being hardened is `cwd`, so a local `node.exe` would otherwise hijack an
+ * allowlisted bare `node`. `PATH` entries that resolve to `cwd` are skipped.
+ * Returns `undefined` when `executable` carries a path separator or is absent
+ * from `PATH` (the caller then spawns it unchanged so the error is unchanged).
+ */
+export function resolveBareExecutableOnPath(
+  executable: string,
+  options: {
+    readonly cwd: string;
+    readonly pathEnv?: string;
+    readonly pathExt?: string;
+    readonly platform?: NodeJS.Platform;
+  },
+): string | undefined {
+  if (/[\\/]/.test(executable)) return undefined;
+  const platform = options.platform ?? process.platform;
+  const delimiter = platform === "win32" ? ";" : ":";
+  const rawPath = options.pathEnv ?? process.env.PATH ?? process.env.Path ?? "";
+  if (rawPath.length === 0) return undefined;
+  const cwdResolved = resolve(options.cwd);
+  const isCwd = (dir: string): boolean =>
+    platform === "win32" ? dir.toLowerCase() === cwdResolved.toLowerCase() : dir === cwdResolved;
+  const candidates =
+    platform !== "win32" || /\.[^\\/]+$/.test(executable)
+      ? [executable]
+      : (options.pathExt ?? process.env.PATHEXT ?? WINDOWS_DEFAULT_PATHEXT)
+          .split(";")
+          .map((ext) => ext.trim())
+          .filter((ext) => ext.length > 0)
+          .map((ext) => `${executable}${ext}`);
+  for (const entry of rawPath.split(delimiter)) {
+    const trimmed = entry.trim().replace(/^"(.*)"$/, "$1");
+    if (trimmed.length === 0) continue;
+    const dir = resolve(options.cwd, trimmed);
+    if (isCwd(dir)) continue;
+    for (const candidate of candidates) {
+      const full = join(dir, candidate);
+      if (lstatUnlinkedPath(full)?.isFile() === true) return full;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Spawn the user's smoke command with `shell: false` in `cwd`, bounded by
+ * `timeoutMs`. On timeout or abort, kills the child process tree (POSIX process
+ * group via `detached: true`; Windows `taskkill /T /F`) before resolving.
+ */
 export async function runSmokeCommand(params: {
   readonly command: string;
   readonly cwd: string;
@@ -1005,13 +1075,22 @@ export async function runSmokeCommand(params: {
 
   const startedAt = Date.now();
   const isWindows = process.platform === "win32";
+  const { env: smokeEnv, scrubbedCount } = scrubSmokeEnvWithCount();
+  const scrubbedField = scrubbedCount > 0 ? { scrubbedEnvCount: scrubbedCount } : {};
+  const smokePathEnv = smokeEnv.PATH ?? smokeEnv.Path;
+  const spawnTarget = isWindows
+    ? (resolveBareExecutableOnPath(argv[0]!, {
+        cwd: params.cwd,
+        ...(smokePathEnv !== undefined ? { pathEnv: smokePathEnv } : {}),
+      }) ?? argv[0]!)
+    : argv[0]!;
 
   return new Promise<SmokeCommandResult>((resolveResult) => {
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(argv[0]!, argv.slice(1), {
+      child = spawn(spawnTarget, argv.slice(1), {
         cwd: params.cwd,
-        env: scrubSmokeEnv(),
+        env: smokeEnv,
         shell: false,
         detached: !isWindows,
         stdio: ["ignore", "pipe", "pipe"],
@@ -1025,6 +1104,7 @@ export async function runSmokeCommand(params: {
         exitCode: null,
         timedOut: false,
         error: `Could not spawn smoke command: ${errorMessage(error)}`,
+        ...scrubbedField,
       });
       return;
     }
@@ -1115,6 +1195,7 @@ export async function runSmokeCommand(params: {
         ...(error !== undefined ? { error } : {}),
         ...(sanitized.length > 0 ? { outputTail: sanitized } : {}),
         ...(outputTruncated ? { outputTruncated: true } : {}),
+        ...scrubbedField,
       });
     };
 
@@ -1194,6 +1275,7 @@ export async function runSmokeGateWithRollback(params: {
     ...(result.error !== undefined ? { error: result.error } : {}),
     ...(result.outputTail !== undefined ? { outputTail: result.outputTail } : {}),
     ...(result.outputTruncated === true ? { outputTruncated: true } : {}),
+    ...(result.scrubbedEnvCount !== undefined ? { scrubbedEnvCount: result.scrubbedEnvCount } : {}),
   };
 
   if (passed) {

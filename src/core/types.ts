@@ -482,6 +482,12 @@ export interface SmokeCommandResult {
   readonly outputTail?: string;
   /** True when combined stdout + stderr exceeded the capture tail budget. */
   readonly outputTruncated?: boolean;
+  /**
+   * How many inherited environment variables were withheld from the child
+   * because their names look like credentials. Count only — never the names
+   * or values. Present only when at least one variable was withheld.
+   */
+  readonly scrubbedEnvCount?: number;
 }
 
 /**
@@ -528,6 +534,13 @@ export interface HardenSmokeReport {
   readonly outputTail?: string;
   /** True when combined stdout + stderr exceeded the capture tail budget. */
   readonly outputTruncated?: boolean;
+  /**
+   * How many inherited environment variables were withheld from the smoke
+   * child because their names look like credentials (count only, never names
+   * or values). Present only when at least one variable was withheld, so a
+   * smoke failure caused by a missing variable is diagnosable from the report.
+   */
+  readonly scrubbedEnvCount?: number;
 }
 
 export interface ShowcaseCaseResult {

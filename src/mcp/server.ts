@@ -27,7 +27,7 @@ import {
   type HardenProjectOptions,
   type HardenProjectReport,
 } from "../engine/harden.js";
-import { BLA_BUILD_OUTPUT_DIR_NAMES, listAppliedFiles, resolveApplyStateDirectory } from "../engine/harden-apply.js";
+import { BLA_BUILD_OUTPUT_DIR_NAMES, listAppliedFiles, resolveApplyStateDirectory, resolveBareExecutableOnPath } from "../engine/harden-apply.js";
 import {
   lintLaneIndependenceFile,
   type LaneIndependenceReport,
@@ -545,7 +545,7 @@ const RAW_BLA_MCP_TOOLS: readonly McpToolDefinition[] = [
         smoke_cmd: {
           type: "string",
           description:
-            "Opt-in post-apply smoke command (CLI --smoke-cmd). Requires apply:true; refuses dry_run:true and restore:true. After promotion, parsed into argv (quotes supported; no shell expansion, pipes, redirects, or ; / &&) and spawned with shell:false in the project root. On non-zero exit, timeout, cancellation, or spawn error, automatically restores the original build output from backup and returns isError:true with smoke.rolledBack:true and smoke.rollbackVerified. On exit 0, reports smoke:{ ran:true, exitCode:0, rolledBack:false } — a user-chosen probe, never a proof of equivalence (functionalIntegrityVerified stays false). You are responsible for the command you pass: it runs locally with the server's privileges.",
+            "Opt-in post-apply smoke command (CLI --smoke-cmd). Requires apply:true; refuses dry_run:true and restore:true. After promotion, parsed into argv (quotes supported; no shell expansion, pipes, redirects, or ; / &&) and spawned with shell:false in the project root. On non-zero exit, timeout, cancellation, or spawn error, automatically restores the original build output from backup and returns isError:true with smoke.rolledBack:true and smoke.rollbackVerified. On exit 0, reports smoke:{ ran:true, exitCode:0, rolledBack:false } — a user-chosen probe, never a proof of equivalence (functionalIntegrityVerified stays false). Credential-named environment variables are withheld from the child and counted in smoke.scrubbedEnvCount. Operators can restrict which executables are accepted with the BLA_MCP_SMOKE_ALLOW environment variable (comma-separated; a path entry matches only that exact file, a bare name matches only a bare argv[0]). You are responsible for the command you pass: it runs locally with the server's privileges.",
         },
         smoke_timeout: {
           type: "number",
@@ -2421,30 +2421,67 @@ function suggestMcpName(input: string, candidates: readonly string[]): string | 
 
 export const MCP_SMOKE_ALLOW_ENV = "BLA_MCP_SMOKE_ALLOW";
 
-function smokeExecutableKey(value: string): string {
-  const base = value.split(/[\\/]/).at(-1) ?? value;
-  return process.platform === "win32" ? base.toLowerCase() : base;
+function sameSmokePath(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function sameSmokeName(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function canonicalSmokePath(target: string, baseDirectory: string): string {
+  const resolved = resolvePath(baseDirectory, target);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
 }
 
 /**
  * Operator policy for `bla_harden` smoke commands. Unset means no policy (the
- * documented local-user responsibility); when set, argv[0]'s basename must be
- * in the comma-separated allowlist. An empty value denies every command.
+ * documented local-user responsibility); an empty value denies every command.
+ *
+ * An entry containing a path separator authorizes exactly that file on disk
+ * (compared after `resolve` + `realpathSync`), so pinning `/usr/bin/node` never
+ * authorizes `./node` or `/tmp/evil/node`. A bare-name entry authorizes only a
+ * bare `argv[0]` that carries no path separator, so a repository under harden
+ * cannot satisfy `BLA_MCP_SMOKE_ALLOW=node` with a binary of its own.
  */
-export function isSmokeCommandAllowedByOperator(command: string): boolean | undefined {
+export function isSmokeCommandAllowedByOperator(
+  command: string,
+  projectDirectory: string = process.cwd(),
+): boolean | undefined {
   const raw = process.env[MCP_SMOKE_ALLOW_ENV];
   if (raw === undefined) return undefined;
-  const allow = new Set(
-    raw
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0)
-      .map(smokeExecutableKey),
-  );
-  if (allow.size === 0) return false;
+  const entries = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (entries.length === 0) return false;
   const argv = parseSmokeCommand(command);
   const executable = argv[0] ?? "";
-  return allow.has(smokeExecutableKey(executable));
+  const executableIsPath = /[\\/]/.test(executable);
+  const targetPath = executableIsPath
+    ? canonicalSmokePath(executable, projectDirectory)
+    : undefined;
+  const onPath = executableIsPath
+    ? undefined
+    : resolveBareExecutableOnPath(executable, { cwd: projectDirectory });
+  const onPathCanonical =
+    onPath === undefined ? undefined : canonicalSmokePath(onPath, projectDirectory);
+
+  for (const entry of entries) {
+    if (/[\\/]/.test(entry)) {
+      const allowedPath = canonicalSmokePath(entry, projectDirectory);
+      if (targetPath !== undefined && sameSmokePath(targetPath, allowedPath)) return true;
+      if (onPathCanonical !== undefined && sameSmokePath(onPathCanonical, allowedPath)) return true;
+      continue;
+    }
+    if (executableIsPath) continue;
+    if (sameSmokeName(entry, executable)) return true;
+  }
+  return false;
 }
 
 export function validateMcpToolCall(
@@ -2740,7 +2777,13 @@ export function validateMcpToolCall(
           message: `Invalid params for 'bla_harden': smoke_cmd is invalid: ${error instanceof Error ? error.message : String(error)}`,
         };
       }
-      if (isSmokeCommandAllowedByOperator(rawArgs.smoke_cmd as string) === false) {
+      const smokeProjectDirectory =
+        typeof rawArgs.directory === "string" && rawArgs.directory.trim().length > 0
+          ? rawArgs.directory
+          : process.cwd();
+      if (
+        isSmokeCommandAllowedByOperator(rawArgs.smoke_cmd as string, smokeProjectDirectory) === false
+      ) {
         return {
           ok: false,
           code: -32602,
