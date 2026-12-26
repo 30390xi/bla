@@ -74,7 +74,11 @@ export interface BrowserBundleClassification {
   readonly verdicts: ReadonlyMap<string, string>;
   /** HTML pages the evidence walk actually read. */
   readonly htmlFilesScanned: number;
-  /** True when more HTML pages exist than the walk reads, so the verdicts may be incomplete. */
+  /**
+   * True when a page was left out — the walk hit the page cap, or a page it
+   * wanted could not be read (over the scan ceiling or unreadable) — so the
+   * verdicts may be incomplete.
+   */
   readonly htmlScanTruncated: boolean;
   /**
    * Project-relative paths of candidate scripts that could not be read
@@ -169,9 +173,15 @@ export function classifyBrowserBundlesWithStatus(
       }
     }
   };
+  let htmlFilesUnread = 0;
   for (const htmlPath of htmlFiles) {
     const html = readText(htmlPath);
-    if (html === undefined) continue;
+    if (html === undefined) {
+      // Present but not read: the walk did not examine this page, so it is not
+      // a scanned page and the classification is partial.
+      htmlFilesUnread += 1;
+      continue;
+    }
     const htmlDir = dirname(htmlPath);
     for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
       const attrs = match[1]!;
@@ -230,8 +240,8 @@ export function classifyBrowserBundlesWithStatus(
   propagateImports("which runs in a browser");
   return {
     verdicts,
-    htmlFilesScanned: htmlFiles.size,
-    htmlScanTruncated: htmlFilesSkipped > 0,
+    htmlFilesScanned: htmlFiles.size - htmlFilesUnread,
+    htmlScanTruncated: htmlFilesSkipped > 0 || htmlFilesUnread > 0,
     unscannedScripts: [...unscanned].sort(),
   };
 }
