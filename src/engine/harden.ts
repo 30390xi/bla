@@ -615,9 +615,10 @@ export interface HardenProjectReport {
     readonly reason: string;
   }[];
   /**
-   * True when the browser/Node classification read all the HTML pages it
-   * allows and more exist, so a browser bundle may have been classified as
-   * Node. The verdicts are still usable, but they are not a complete scan.
+   * True when the browser/Node classification did not read every HTML page it
+   * found — it hit the 64-page cap, or a page was unreadable or above the
+   * 8 MiB scan ceiling — so a browser bundle may have been classified as Node.
+   * The verdicts are still usable, but they are not a complete scan.
    */
   readonly browserBundleHtmlScanTruncated?: boolean;
   /**
@@ -2390,7 +2391,7 @@ function withNextSteps(
   }
   if (report.browserBundleHtmlScanTruncated === true) {
     steps.push(
-      "The browser/Node classification stopped at its HTML page cap and more pages exist, so a front-end bundle may have been classified as Node. Hardening still succeeded, but re-run with a smaller tree or harden the front-end chunks separately if a binding was added where a page cannot load it.",
+      "The browser/Node classification did not read every HTML page: it hit the 64-page cap, or a page could not be read (unreadable or above the 8 MiB scan ceiling), so a front-end bundle may have been classified as Node. Hardening still succeeded, but re-run with a smaller tree, bring oversized or unreadable HTML pages under 8 MiB and readable, or harden the front-end chunks separately if a binding was added where a page cannot load it.",
     );
   }
   if ((report.browserBundleUnscannedScripts ?? []).length > 0) {

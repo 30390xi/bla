@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyBrowserBundlesWithStatus } from "../src/engine/browser-bundle.js";
+import { hardenProject } from "../src/engine/harden.js";
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -57,5 +58,36 @@ describe("browser bundle HTML read coverage", () => {
     expect(report.htmlScanTruncated).toBe(false);
     expect(report.htmlFilesScanned).toBe(1);
     expect(report.verdicts.get(join(assets, "app.js"))).toBeDefined();
+  });
+
+  it("names both the page cap and unreadable/oversized pages in nextSteps when a page exceeds the read ceiling", () => {
+    const dir = tempDir();
+    const dist = join(dir, "dist");
+    mkdirSync(dist);
+    writeFileSync(join(dist, "app.js"), "module.exports = { value: 1 };\n");
+    // Sparse file over the 8 MiB read ceiling: `readText` refuses it, so the
+    // scan is truncated with zero pages skipped by the 64-page cap. Excluded
+    // from hardening only to keep the test fast; the classifier walks the
+    // directory itself and still sees it.
+    const oversized = join(dist, "oversized.html");
+    writeFileSync(oversized, '<script src="./app.js"></script>\n');
+    truncateSync(oversized, 8 * 1024 * 1024 + 1);
+
+    const report = hardenProject({
+      directory: dist,
+      outputDirectory: join(dir, "out"),
+      intensity: "stealth",
+      seed: "unread-html-next-steps",
+      exclude: ["oversized.html"],
+      applyStateRoot: tempDir(),
+    });
+
+    expect(report.overallSuccess).toBe(true);
+    expect(report.browserBundleHtmlScanTruncated).toBe(true);
+    const step = (report.nextSteps ?? []).find((s) => /browser\/Node classification/.test(s));
+    expect(step).toBeDefined();
+    expect(step).toMatch(/64-page cap/);
+    expect(step).toMatch(/unreadable or above the 8 MiB scan ceiling/);
+    expect(step).not.toMatch(/stopped at its HTML page cap and more pages exist/);
   });
 });
