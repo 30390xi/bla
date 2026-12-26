@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -94,5 +95,55 @@ describe("setup skill path safety", () => {
     const skillPath = join(home, ".cursor", "skills", "blind-llm-agents", "SKILL.md");
     expect(existsSync(skillPath)).toBe(true);
     expect(statSync(skillPath).mode & 0o777).toBe(0o666 & ~process.umask());
+  });
+
+  it.skipIf(!canSymlink())("refuses a symlinked skill directory under CODEX_HOME outside home", () => {
+    const home = tempDir("bla-setup-home-");
+    const codexHome = tempDir("bla-setup-codex-home-");
+    const outside = tempDir("bla-setup-outside-");
+    mkdirSync(join(codexHome, "skills"), { recursive: true });
+    symlinkSync(
+      outside,
+      join(codexHome, "skills", "blind-llm-agents"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+
+    const result = runSetup({
+      homeDir: home,
+      clientIds: ["codex"],
+      yes: true,
+      mcpCommand: "node",
+      mcpArgs: ["x.js", "mcp"],
+      env: { CODEX_HOME: codexHome },
+    });
+
+    expect(result.status).toBe("error");
+    expect(existsSync(join(outside, "SKILL.md"))).toBe(false);
+    const action = result.actions.find((a) => a.clientId === "codex");
+    expect(action?.status).toBe("error");
+    expect(action?.error ?? "").toMatch(/symlink or non-regular/i);
+  });
+
+  const cannotChmodAwayRead = process.platform === "win32" || process.getuid?.() === 0;
+  it.skipIf(cannotChmodAwayRead)("reports an unreadable skill ancestor as a client error without aborting other clients", () => {
+    const home = tempDir("bla-setup-home-");
+    const skillsDir = join(home, ".cursor", "skills");
+    mkdirSync(skillsDir, { recursive: true });
+    chmodSync(skillsDir, 0o000);
+    try {
+      const result = runSetup({
+        homeDir: home,
+        clientIds: ["cursor", "gemini_cli"],
+        yes: true,
+        mcpCommand: "node",
+        mcpArgs: ["x.js", "mcp"],
+      });
+
+      expect(result.status).toBe("partial");
+      expect(result.actions.find((a) => a.clientId === "cursor")?.status).toBe("error");
+      expect(result.actions.find((a) => a.clientId === "gemini_cli")?.status).toBe("applied");
+    } finally {
+      chmodSync(skillsDir, 0o755);
+    }
   });
 });

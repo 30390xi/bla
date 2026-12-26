@@ -260,11 +260,12 @@ function writeFileAtomicSync(
 }
 
 /**
- * Returns the first symlinked ancestor or non-regular leaf on the way to a
- * skill file, so setup never writes skill content through a hostile link.
+ * Returns the first symlinked ancestor or non-regular leaf on the way from
+ * `rootDir` to a skill file, so setup never writes skill content through a
+ * hostile link.
  */
-function unsafeSkillWritePath(homeDir: string, targetPath: string): string | undefined {
-  const root = resolve(homeDir);
+function unsafeSkillWritePath(rootDir: string, targetPath: string): string | undefined {
+  const root = resolve(rootDir);
   const abs = resolve(targetPath);
   const rel = relative(root, abs);
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
@@ -282,6 +283,18 @@ function unsafeSkillWritePath(homeDir: string, targetPath: string): string | und
     if (leaf ? !st.isFile() : !st.isDirectory()) return current;
   }
   return undefined;
+}
+
+/**
+ * Anchor for the skill ancestor walk: `home` when the skill directory lives
+ * under it, otherwise the client's own config root (for example `CODEX_HOME`,
+ * which places the Codex skill directory outside `home`).
+ */
+function skillWalkRoot(home: string, client: AgentClientDefinition): string {
+  const homeResolved = resolve(home);
+  const rel = relative(homeResolved, resolve(client.skillDirectory));
+  if (!rel.startsWith("..") && !isAbsolute(rel)) return homeResolved;
+  return dirname(client.configPath);
 }
 
 export function getInstallManifestPath(home: string = homedir()): string {
@@ -540,9 +553,17 @@ export function runSetup(options: SetupRunOptions = {}): SetupRunResult {
         join(client.skillDirectory, ...file.relativePath.split("/")),
       ),
     ];
-    const unsafeSkillTarget = skillTargets
-      .map((target) => unsafeSkillWritePath(home, target))
-      .find((hit) => hit !== undefined);
+    let unsafeSkillTarget: string | undefined;
+    try {
+      const walkRoot = skillWalkRoot(home, client);
+      unsafeSkillTarget = skillTargets
+        .map((target) => unsafeSkillWritePath(walkRoot, target))
+        .find((hit) => hit !== undefined);
+    } catch (err) {
+      // An unreadable ancestor fails this client closed instead of aborting
+      // setup for every other selected client.
+      unsafeSkillTarget = `${client.skillDirectory} (${err instanceof Error ? err.message : String(err)})`;
+    }
     if (unsafeSkillTarget !== undefined) {
       anyError = true;
       completedActions.push({
