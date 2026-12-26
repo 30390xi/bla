@@ -33,6 +33,17 @@ updates:
           - "version-update:semver-patch"
           - "version-update:semver-minor"
           - "version-update:semver-major"
+    ignore:
+      # TypeScript 6/7 is a deliberate migration, not a routine bump: TS 6
+      # defaults `compilerOptions.types` to `[]` (dropping the automatic
+      # `node_modules/@types/*` inclusion this repo relies on for `@types/node`),
+      # and TS 7's `exports["."]` no longer exposes the legacy JS compiler API
+      # (`ts.transpileModule` / `ts.ModuleKind` / `ts.ScriptTarget` / `ts.JsxEmit`)
+      # used by tests/fuzz-regression-js.test.ts and
+      # tests/js-shield-secret-coverage.test.ts. Patch/minor 5.x updates still flow.
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
