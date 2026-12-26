@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,12 +47,24 @@ describe("red-blue round-4 panel oracle gate", () => {
       allowPanelOfflineOracle: true,
     });
     expect(ok.detectedFormat).toBe("javascript");
-    const out = require("node:fs").readFileSync(ok.outputPath, "utf8");
+    const out = readFileSync(ok.outputPath, "utf8");
     expect(out).not.toMatch(/\bfunction\s+deriveLocal\b/);
-    const expected = rewriteStablePanelDeriveSymbols(
-      "function deriveLocal(key) { return key; }",
+    // The shorthand export keeps its public key while the local binding renames;
+    // ast-shield may rename the bound identifier again, so assert on the rewrite
+    // shape and prove the protected module loads and runs.
+    const rewritten = rewriteStablePanelDeriveSymbols(
+      readFileSync(input, "utf8"),
       "r4-oracle",
-    ).renames.find((r) => r.from === "deriveLocal")!.to;
-    expect(out).toContain(expected);
+    );
+    const expected = rewritten.renames.find((r) => r.from === "deriveLocal")!.to;
+    expect(rewritten.code).toContain(`deriveLocal: ${expected}`);
+    expect(rewritten.code).not.toContain(`${expected}_`);
+    const mod = createRequire(import.meta.url)(ok.outputPath) as {
+      deriveLocal: (key: string) => string;
+      check: (seal: { panelTokenSha256: string }, key: string) => boolean;
+    };
+    expect(typeof mod.deriveLocal).toBe("function");
+    expect(mod.deriveLocal("abcd")).toBe("4");
+    expect(mod.check({ panelTokenSha256: "4" }, "abcd")).toBe(true);
   });
 });
