@@ -114,7 +114,12 @@ describe("MCP smoke command operator allowlist", () => {
       pathExt: ".EXE",
       platform: process.platform,
     });
-    expect(resolved).toBe(join(pathDir, exe));
+    // NTFS matches `probe.exe` for the `.EXE` PATHEXT candidate, so the
+    // returned path carries the PATHEXT casing on Windows.
+    const expected = join(pathDir, exe);
+    expect(process.platform === "win32" ? resolved?.toLowerCase() : resolved).toBe(
+      process.platform === "win32" ? expected.toLowerCase() : expected,
+    );
     // When only cwd holds the name, resolution declines rather than running the planted file.
     expect(
       resolveBareExecutableOnPath("probe", {
