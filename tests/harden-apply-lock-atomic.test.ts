@@ -1,8 +1,28 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { withApplyTransaction } from "../src/engine/harden-apply.js";
+
+const failOwnerWrite = { armed: false };
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    default: actual,
+    writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
+      if (failOwnerWrite.armed && String(args[0]).endsWith("owner.json")) {
+        failOwnerWrite.armed = false;
+        const error = new Error(
+          `ENOSPC: no space left on device, open '${String(args[0])}'`,
+        ) as NodeJS.ErrnoException;
+        error.code = "ENOSPC";
+        throw error;
+      }
+      return actual.writeFileSync(...args);
+    },
+  };
+});
 
 const LOCK = "transaction.lock";
 const tempDirs: string[] = [];
@@ -39,5 +59,17 @@ describe("apply transaction lock atomic acquisition", () => {
     );
     expect(existsSync(lock)).toBe(true);
     expect(readdirSync(stateDir).filter((name) => name.includes(".tmp-"))).toEqual([]);
+  });
+
+  it("leaves no unowned lock when writing the owner record fails", () => {
+    const stateDir = scratch();
+    failOwnerWrite.armed = true;
+    expect(() => withApplyTransaction(stateDir, () => "never")).toThrow(/ENOSPC/);
+    expect(failOwnerWrite.armed).toBe(false);
+    expect(existsSync(join(stateDir, LOCK))).toBe(false);
+    expect(readdirSync(stateDir).filter((name) => name.includes(".tmp-"))).toEqual([]);
+    expect(withApplyTransaction(stateDir, () => "recovered", { clearStaleLock: true })).toBe(
+      "recovered",
+    );
   });
 });
